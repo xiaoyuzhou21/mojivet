@@ -28,6 +28,26 @@ $ mojivet fix examples/gbk.csv --out gbk-fixed.csv --json
 $ mojivet check gbk-fixed.csv   # exit code 0
 ```
 
+## Install (one line / let your AI do it / manual)
+
+macOS / Linux, one line (detects OS/arch, verifies SHA256, installs to `~/.local/bin`, no sudo):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/xiaoyuzhou21/mojivet/main/install.sh | sh
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/xiaoyuzhou21/mojivet/main/install.ps1 | iex
+```
+
+> Wary of `curl | sh`? Fair. The script is short — read [install.sh](install.sh) first, or grab the package for your OS from [Releases](https://github.com/xiaoyuzhou21/mojivet/releases) and check it against `SHA256SUMS.txt`. Verify with `mojivet --version`.
+
+**Let your AI install it** — paste this one sentence to your AI agent:
+
+> Please install mojivet for me: download the build for my OS from the latest Release at https://github.com/xiaoyuzhou21/mojivet, verify its SHA256, put it on my PATH, run `mojivet --version` to verify, then tell me how to use it (in one line: rescue mojibake CSVs and protect long numbers: `mojivet --help`).
+
 ## Commands
 
 ```sh
