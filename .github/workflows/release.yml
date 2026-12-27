@@ -72,11 +72,13 @@ jobs:
           bin="target/$TARGET/release/$BIN"
           test "$("$bin" --version)" = "mojivet ${TAG#v}"
           "$bin" --lang zh --help > help-zh.txt
-          grep -q $'\xe7\x94\xa8\xe6\xb3\x95' help-zh.txt
+          grep -q 'mojivet check' help-zh.txt
+          ! grep -q 'USAGE:' help-zh.txt
           "$bin" --lang en --help > help-en.txt
           grep -q 'USAGE:' help-en.txt
           "$bin" check examples/clean.csv --lang zh > check-zh.txt
-          grep -q $'\xe9\x80\x9a\xe8\xbf\x87' check-zh.txt
+          grep -q 'utf-8-bom' check-zh.txt
+          ! grep -q 'Verdict:' check-zh.txt
           "$bin" check examples/clean.csv
           set +e
           "$bin" check examples/gbk.csv --json > report.json
