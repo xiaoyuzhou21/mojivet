@@ -43,11 +43,12 @@ mojivet --help | --version
 - neutralises formula-injection cells with a leading `'`;
 - reports every changed cell (`--json` for machine-readable output);
 - **never overwrites the input in place** (`--out` equal to the input is an error, exit 2);
+- **refuses empty or ragged input** (rows whose field count differs from the header): exit 2, `--out` is neither created nor overwritten, JSON reports `"written":false` with a `blocked` list — no misleading "fixed" file, no false success;
 - cannot recover precision that is already gone: scientific-notation values and mojibake already baked into the text are listed under `unfixable`, never invented.
 
 ## Checks
 
-Encoding detection (UTF-8 / UTF-8 BOM / ASCII / UTF-16LE/BE by BOM, GB18030 (GBK family) vs Big5 heuristically with an `encoding_confidence` of high/medium/low), delimiter detection (comma/tab/semicolon/pipe), mojibake signs already in the text, `long-number` (≥12 digits, incl. grouped forms), `leading-zero`, `scientific-notation-damaged`, `formula-injection` (`=` `+` `-` `@` after optional leading spaces/tabs; plain signed numbers like `-42` are fine), `date-shape-*` (`1/2`, `2-Mar`, `SEPT2`, `3月5日`; ISO-like `2024/1/2` is info only), `ragged-row`, `unterminated-quote`, `empty-file`. Quoted fields with embedded commas/newlines are parsed properly.
+Encoding detection (UTF-8 / UTF-8 BOM / ASCII / UTF-16LE/BE by BOM, GB18030 (GBK family) vs Big5 heuristically with an `encoding_confidence` of high/medium/low), delimiter detection (comma/tab/semicolon/pipe), mojibake signs already in the text, `long-number` (≥12 digits, incl. grouped forms), `leading-zero`, `scientific-notation-damaged`, `formula-injection` (`=` `+` `-` `@` after optional leading spaces/tabs; plain signed numbers like `-42` are fine; only a cell that is exactly one `="..."` string literal counts as protected — concatenation like `="x"&SUM(1+2)&"y"` is flagged), `date-shape-*` (`1/2`, `2-Mar`, `SEPT2`, `3月5日`; ISO-like `2024/1/2` is info only), `ragged-row`, `unterminated-quote`, `empty-file`. Quoted fields with embedded commas/newlines are parsed properly.
 
 ## Exit codes
 
@@ -55,7 +56,7 @@ Encoding detection (UTF-8 / UTF-8 BOM / ASCII / UTF-16LE/BE by BOM, GB18030 (GBK
 | --- | --- |
 | `0` | `check` clean; or `fix` written with nothing unfixable |
 | `1` | `check` found risks (info-level findings don't count); or `fix` written but unfixable items remain |
-| `2` | Usage or I/O error |
+| `2` | Usage or I/O error; or `fix` refused empty/ragged input (nothing written) |
 
 ## MCP / AI agents
 
@@ -82,6 +83,17 @@ Exactly one: [`encoding_rs`](https://crates.io/crates/encoding_rs) for the WHATW
 
 - [`examples/`](examples/) — clean, GBK (with generator script), long-number, formula-injection, date-risk and already-damaged samples.
 - [`demo/index.html`](demo/index.html) — single-file Chinese demo page, runs locally in the browser (simplified checks; the CLI is authoritative), no network requests.
+
+## Related projects
+
+More small Rust tools by the same author, all MIT with Chinese/English READMEs:
+
+- [pipefit](https://github.com/xiaoyuzhou21/pipefit) — is your CLI agent-friendly? 16 checks, 100 points.
+- [enclofit](https://github.com/xiaoyuzhou21/enclofit) — parametric electronics enclosure generator: JSON in, STL out.
+- [unpackvet](https://github.com/xiaoyuzhou21/unpackvet) — vet ZIP/TAR archives before extracting.
+- [sendvet](https://github.com/xiaoyuzhou21/sendvet) — check what is hiding inside Office files before you send them.
+- [allowvet](https://github.com/xiaoyuzhou21/allowvet) — cross-agent allowlist audit for Claude Code / Codex / Cursor.
+- [svgvet](https://github.com/xiaoyuzhou21/svgvet) — audit SVGs before embedding them.
 
 ## License
 

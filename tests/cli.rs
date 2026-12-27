@@ -106,6 +106,43 @@ fn protected_and_apostrophe_cells_are_clean() {
     let csv = "a,b\n\"=\"\"00123\"\"\",'=not-a-formula\n";
     let report = analyze(csv.as_bytes());
     assert!(!report.has_risk(), "{:?}", report.findings);
+    // Exactly one string literal is safe, including escaped quotes.
+    for cell in ["=\"00123\"", "=\"a\"\"b\"", "=\"\"", "=\"a\"\"\""] {
+        let csv = format!("a\n{cell}\n");
+        let report = analyze(csv.as_bytes());
+        assert!(!report.has_risk(), "{cell}: {:?}", report.findings);
+    }
+}
+
+#[test]
+fn quoted_string_concatenation_is_formula_injection() {
+    // Regression: ="x"&SUM(1+2)&"y" starts with =" and ends with ",
+    // but Excel evaluates the concatenation -- it is not text protection.
+    for cell in [
+        "=\"x\"&SUM(1+2)&\"y\"",
+        "=\"x\" & \"y\"",
+        " =\"x\"&SUM(1+2)&\"y\"",
+        "\t=\"x\"&SUM(1+2)&\"y\"",
+        "=\"x\"\"&SUM(1+2)",
+        "=\"x\";SUM(1+2)",
+        "+\"x\"&SUM(1+2)",
+        "-\"x\"&SUM(1+2)",
+    ] {
+        let csv = format!("a,b\n{cell},ok\n");
+        let ks = kinds(csv.as_bytes());
+        assert!(
+            ks.contains(&"formula-injection".to_string()),
+            "{cell:?} must be flagged, got {ks:?}"
+        );
+    }
+    // And fix neutralises the bypass instead of passing it through.
+    let outcome = fix(b"a\n=\"x\"&SUM(1+2)&\"y\"\n");
+    assert_eq!(outcome.changes.len(), 1);
+    assert_eq!(outcome.changes[0].action, "prefix-apostrophe");
+    // The neutralised output re-checks clean.
+    let again = analyze(&outcome.output);
+    assert!(!again.has_risk(), "{:?}", again.findings);
+    assert_eq!(again.records[1][0], "'=\"x\"&SUM(1+2)&\"y\"");
 }
 
 #[test]
@@ -256,4 +293,103 @@ fn cli_mcp_stdio_check_csv() {
         "masked: {}",
         lines[2]
     );
+}
+
+#[test]
+fn fix_refuses_empty_and_ragged() {
+    // Regression: fix used to write a BOM-only / ragged file and exit 0.
+    for (input, kind) in [
+        (&b""[..], "empty-file"),
+        (&b"   \n\t\n"[..], "empty-file"),
+        (&[0xEF, 0xBB, 0xBF][..], "empty-file"),
+        (&b"a,b,c\n1,2\n"[..], "ragged-row"),
+        (&b"a,b\n1,2,3\n"[..], "ragged-row"),
+        (&b"a,b\n1,2\n3\n"[..], "ragged-row"),
+    ] {
+        let outcome = fix(input);
+        assert!(
+            outcome.blocked.iter().any(|f| f.kind == kind),
+            "{input:?}: blocked={:?}",
+            outcome.blocked
+        );
+        assert!(outcome.output.is_empty(), "no misleading bytes: {input:?}");
+        assert!(outcome.changes.is_empty());
+    }
+    // Header-only and well-formed inputs are not blocked.
+    assert!(fix(b"a,b\n").blocked.is_empty());
+    assert!(fix(b"a,b\n1,2\n").blocked.is_empty());
+}
+
+#[test]
+fn cli_fix_empty_and_ragged_exit_2_and_write_nothing() {
+    let dir = std::env::temp_dir().join(format!("mojivet-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let empty = dir.join("empty.csv");
+    let ragged = dir.join("ragged.csv");
+    let out = dir.join("out.csv");
+    std::fs::write(&empty, b"").unwrap();
+    std::fs::write(&ragged, b"a,b,c\n1,2\n").unwrap();
+    let _ = std::fs::remove_file(&out);
+
+    for input in [&empty, &ragged] {
+        let (code, stdout, stderr) = run_bin(
+            &[
+                "fix",
+                input.to_str().unwrap(),
+                "--out",
+                out.to_str().unwrap(),
+            ],
+            None,
+        );
+        assert_eq!(code, 2, "stdout={stdout} stderr={stderr}");
+        assert!(!out.exists(), "fix must not create --out for {input:?}");
+        assert!(stderr.contains("未写入"), "{stderr}");
+    }
+
+    // A pre-existing --out is left byte-for-byte untouched, not truncated.
+    std::fs::write(&out, b"previous").unwrap();
+    let (code, _, _) = run_bin(
+        &[
+            "fix",
+            ragged.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+        ],
+        None,
+    );
+    assert_eq!(code, 2);
+    assert_eq!(std::fs::read(&out).unwrap(), b"previous");
+
+    // JSON mode reports blocked + written:false, still exit 2, no file.
+    let _ = std::fs::remove_file(&out);
+    let (code, stdout, _) = run_bin(
+        &[
+            "fix",
+            empty.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--json",
+        ],
+        None,
+    );
+    assert_eq!(code, 2, "{stdout}");
+    assert!(stdout.contains("\"written\":false"), "{stdout}");
+    assert!(stdout.contains("\"blocked\""), "{stdout}");
+    assert!(stdout.contains("empty-file"), "{stdout}");
+    assert!(!out.exists());
+
+    // --out - emits no CSV on stdout for blocked input.
+    let (code, stdout, stderr) = run_bin(&["fix", "-", "--out", "-"], Some(b"a,b,c\n1,2\n"));
+    assert_eq!(code, 2, "stdout={stdout} stderr={stderr}");
+    assert!(stdout.is_empty(), "stdout must stay empty: {stdout:?}");
+
+    // The ="..." concatenation bypass is caught by check (exit 1).
+    let (code, stdout, _) = run_bin(
+        &["check", "-", "--json"],
+        Some(b"a,b\n=\"x\"&SUM(1+2)&\"y\",ok\n"),
+    );
+    assert_eq!(code, 1, "{stdout}");
+    assert!(stdout.contains("formula-injection"), "{stdout}");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

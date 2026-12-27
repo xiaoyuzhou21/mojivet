@@ -27,12 +27,13 @@ check   检测编码 (UTF-8/BOM/GB18030/Big5 启发式)、分隔符、乱码迹�
 fix     输出 UTF-8 BOM CSV：长数字/前导零/日期形状用 =\"...\" 文本保护，
         公式注入加 ' 前缀，逐格变更报告 (--json 为 JSON)。
         已丢精度（科学计数、已烘进文本的乱码）无法恢复，只会如实报告。
+        空文件/列数不一致 (ragged) 直接拒写：退出码 2，不创建/不覆盖 --out。
 mcp     MCP stdio server (JSON-RPC)，提供工具 check_csv。
 
 退出码 EXIT CODES:
     0  干净 / fix 写入成功且无不可修复项
     1  有风险；fix 时表示已写入但仍有不可修复项
-    2  用法错误或 I/O 错误
+    2  用法错误、I/O 错误，或 fix 拒写（空文件/列数不一致，未产出文件）
 ";
 
 fn main() -> ExitCode {
@@ -190,6 +191,30 @@ fn cmd_fix(args: &[String]) -> Result<u8, String> {
     }
     let bytes = read_input(file)?;
     let outcome = fix(&bytes);
+    if !outcome.blocked.is_empty() {
+        // Empty / ragged input: refuse rather than write a misleading
+        // "fixed" file and report success. Nothing is created or
+        // overwritten; stdout stays empty in --out - mode.
+        if json_out {
+            let out_label = if out == "-" { "<stdout>" } else { out };
+            let report = fix_json(&outcome, label(file), out_label);
+            if out == "-" {
+                eprintln!("{report}");
+            } else {
+                println!("{report}");
+            }
+        } else {
+            for f in &outcome.blocked {
+                let place = match f.row {
+                    Some(r) => format!("第{r}行"),
+                    None => "全文件".to_string(),
+                };
+                eprintln!("[拒写] {} {}: {}", f.kind, place, f.message);
+            }
+            eprintln!("mojivet: 输入为空文件或列数不一致，未写入任何文件（--out 未创建/未覆盖）");
+        }
+        return Ok(2);
+    }
     if out == "-" {
         io::stdout()
             .write_all(&outcome.output)

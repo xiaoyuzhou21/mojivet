@@ -42,7 +42,8 @@ mojivet mcp                                # MCP stdio, tool check_csv
 
 Prefer `--json`. Exit codes: `0` clean (or fix written, nothing
 unfixable), `1` risks found (or fix written but unfixable items
-remain), `2` usage/I/O error.
+remain), `2` usage/I/O error or fix refused empty/ragged input
+(nothing written; JSON reports `"written":false` + `blocked`).
 
 MCP: `check_csv` takes exactly one of `path`, `content` (UTF-8 text),
 `content_base64` (raw bytes — required for GBK/Big5 files) and returns
@@ -57,7 +58,8 @@ the same JSON report as `check --json`.
   these as `="..."` text. An 11-digit phone number is not flagged
   (fits Excel's 15 significant digits); 13 digits with country code is.
 - `formula-injection`: `fix` prefixes `'`. Plain signed numbers
-  (`-42`) are not flagged.
+  (`-42`) are not flagged. Only a cell that is exactly one `="..."`
+  string literal counts as protected; `="x"&SUM(1+2)&"y"` is flagged.
 - `scientific-notation-damaged` / `mojibake-suspected`: already
   damaged. `fix` lists them under `unfixable` and passes them through;
   tell the user the lost digits/text cannot be recovered from this

@@ -129,14 +129,16 @@ function parseCsv(text, delim) {
 
 const mask = s => s.length > 7 ? s.slice(0, 3) + "***" + s.slice(-2) : (s[0] || "") + "***";
 const isPlainNumber = s => /^[+-]?\d+(\.\d+)?$/.test(s);
-const isProtected = s => s.trim().startsWith("'") || /^=".*"$/.test(s.trim());
+// Only a cell that is exactly one string literal ("" = escaped quote)
+// is safe; ="x"&SUM(1+2)&"y" is a formula Excel evaluates.
+const isProtected = s => s.trim().startsWith("'") || /^="([^"]|"")*"$/.test(s.trim());
 
 function checkCell(cell) {
   const t = cell.trim();
   if (!t || isProtected(cell)) return null;
   const lead = cell.replace(/^[ \t\r]+/, "");
-  if (/^=.+/.test(lead) || /^@[A-Za-z0-9_]/.test(lead) ||
-      (/^[+-]/.test(lead) && !isPlainNumber(lead) && /^[+-][A-Za-z0-9($.]/.test(lead)))
+  if (/^=.+/.test(lead) || /^@[A-Za-z0-9_("]/.test(lead) ||
+      (/^[+-]/.test(lead) && !isPlainNumber(lead) && /^[+-][A-Za-z0-9($".]/.test(lead)))
     return ["formula-injection", "high", "以 = + - @ 开头，Excel 可能当公式执行"];
   if (/^\d+(\.\d+)?[eE][+-]?\d+$/.test(t))
     return ["scientific-notation-damaged", "high", "科学计数，尾数精度大概率已丢，不可恢复"];
@@ -157,6 +159,22 @@ $("check").onclick = () => {
   lastDelimiter = detectDelimiter(text);
   lastRecords = parseCsv(text.replace(/^\uFEFF/, ""), lastDelimiter);
   const findings = [];
+  let blocked = false;
+  if (!text.trim()) {
+    findings.push(["empty-file", "warn", "全文件", "***", "空文件：没有可修复的内容"]);
+    blocked = true;
+  }
+  if (lastRecords.length) {
+    const expected = lastRecords[0].length;
+    lastRecords.forEach((rec, i) => {
+      const blank = rec.length === 1 && !rec[0].trim();
+      if (i > 0 && !blank && rec.length !== expected) {
+        findings.push(["ragged-row", "warn", "第" + (i + 1) + "行", "***",
+          "列数 " + rec.length + " 与表头 " + expected + " 不一致，拒绝修复以免产出误导文件"]);
+        blocked = true;
+      }
+    });
+  }
   if (/锟斤拷|�/.test(text))
     findings.push(["mojibake-suspected", "high", "全文件", "***", "文本里已有乱码迹象，转码也修不回来"]);
   lastRecords.forEach((rec, i) => rec.forEach((cell, j) => {
@@ -178,7 +196,8 @@ $("check").onclick = () => {
       "</code></td><td>" + place + "</td><td>" + masked + "</td><td>" + msg + "</td>";
     tbody.appendChild(tr);
   }
-  $("fix").disabled = !lastRecords.length;
+  $("fix").disabled = !lastRecords.length || blocked;
+  if (blocked) $("summary").innerHTML += "<p>空文件或列数不一致：已禁用修复，不会产出误导文件。</p>";
 };
 
 $("fix").onclick = () => {

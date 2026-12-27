@@ -90,6 +90,11 @@ pub struct FixOutcome {
     /// Findings `fix` cannot repair (already-damaged values, mojibake
     /// already baked into the text). Precision already lost stays lost.
     pub unfixable: Vec<Finding>,
+    /// Findings that make `fix` refuse to produce output at all
+    /// (empty file, ragged rows): writing a "fixed" file for those
+    /// would be a false success. When non-empty, `output` is empty
+    /// and the CLI exits 2 without creating or overwriting `--out`.
+    pub blocked: Vec<Finding>,
 }
 
 /// Mask a cell value for reporting: keep a hint, never the whole value.
@@ -374,13 +379,34 @@ fn is_plain_number(s: &str) -> bool {
 }
 
 /// `="..."` text protection (what `fix` writes) and a leading apostrophe
-/// are already-safe forms, not formula injection.
+/// are already-safe forms, not formula injection -- but only when the
+/// cell is *exactly* one string literal. `="x"&SUM(1+2)&"y"` also starts
+/// with `="` and ends with `"`, yet Excel evaluates the concatenation;
+/// treating any `="..."`-shaped cell as safe was a bypass. Inside the
+/// literal, `""` is an escaped quote; a lone `"` must be the final char.
 fn is_protected(cell: &str) -> bool {
     let t = cell.trim();
     if t.starts_with('\'') {
         return true;
     }
-    t.len() >= 3 && t.starts_with("=\"") && t.ends_with('"')
+    let Some(inner) = t.strip_prefix("=\"") else {
+        return false;
+    };
+    let chars: Vec<char> = inner.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '"' {
+            if i + 1 < chars.len() && chars[i + 1] == '"' {
+                i += 2; // escaped quote inside the literal
+            } else {
+                // Closing quote: safe only if it ends the cell.
+                return i == chars.len() - 1;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    false // never closed
 }
 
 fn formula_injection(cell: &str) -> bool {
@@ -388,19 +414,20 @@ fn formula_injection(cell: &str) -> bool {
         return false;
     }
     // Excel ignores leading spaces/tabs before a formula, so do we.
-    let t = cell.trim_start_matches([' ', '\t', '\r']);
+    let t = cell.trim_start_matches([' ', '\t', '\r', '\u{b}', '\u{c}', '\u{feff}']);
     let mut chars = t.chars();
     match chars.next() {
         Some('=') => chars.next().is_some(),
         Some('@') => chars
             .next()
-            .is_some_and(|c| c.is_alphanumeric() || c == '_'),
+            .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '(' | '"')),
         Some('+') | Some('-') => {
-            // Plain signed numbers are data; `+2+2`, `-cmd|...` are not.
+            // Plain signed numbers are data; `+2+2`, `-cmd|...` and the
+            // string-concatenation form `+"x"&SUM(1+2)` are not.
             !is_plain_number(t)
                 && chars
                     .next()
-                    .is_some_and(|c| c.is_alphanumeric() || matches!(c, '(' | '.' | '$'))
+                    .is_some_and(|c| c.is_alphanumeric() || matches!(c, '(' | '.' | '$' | '"'))
         }
         _ => false,
     }
@@ -707,6 +734,7 @@ pub fn fix(bytes: &[u8]) -> FixOutcome {
     let report = analyze(bytes);
     let mut changes: Vec<Change> = Vec::new();
     let mut unfixable: Vec<Finding> = Vec::new();
+    let mut blocked: Vec<Finding> = Vec::new();
     for f in &report.findings {
         if matches!(
             f.kind.as_str(),
@@ -714,6 +742,21 @@ pub fn fix(bytes: &[u8]) -> FixOutcome {
         ) {
             unfixable.push(f.clone());
         }
+        if matches!(f.kind.as_str(), "empty-file" | "ragged-row") {
+            blocked.push(f.clone());
+        }
+    }
+    if !blocked.is_empty() {
+        // Refuse: an empty or ragged input has no honest "fixed"
+        // output. Produce no bytes so no caller can write a
+        // misleading file and report success.
+        return FixOutcome {
+            output: Vec::new(),
+            report,
+            changes,
+            unfixable,
+            blocked,
+        };
     }
 
     let mut out_records: Vec<Vec<String>> = Vec::with_capacity(report.records.len());
@@ -771,6 +814,7 @@ pub fn fix(bytes: &[u8]) -> FixOutcome {
         report,
         changes,
         unfixable,
+        blocked,
     }
 }
 
@@ -855,17 +899,20 @@ pub fn fix_json(outcome: &FixOutcome, file_label: &str, out_label: &str) -> Stri
         })
         .collect();
     let unfixable: Vec<String> = outcome.unfixable.iter().map(finding_json).collect();
+    let blocked: Vec<String> = outcome.blocked.iter().map(finding_json).collect();
     format!(
-        "{{\"tool\":\"mojivet\",\"version\":\"{}\",\"file\":\"{}\",\"out\":\"{}\",\"encoding_from\":\"{}\",\"encoding_to\":\"utf-8-bom\",\"delimiter_from\":\"{}\",\"delimiter_to\":\"comma\",\"rows\":{},\"cols\":{},\"changes\":[{}],\"unfixable\":[{}]}}",
+        "{{\"tool\":\"mojivet\",\"version\":\"{}\",\"file\":\"{}\",\"out\":\"{}\",\"written\":{},\"encoding_from\":\"{}\",\"encoding_to\":\"utf-8-bom\",\"delimiter_from\":\"{}\",\"delimiter_to\":\"comma\",\"rows\":{},\"cols\":{},\"changes\":[{}],\"unfixable\":[{}],\"blocked\":[{}]}}",
         env!("CARGO_PKG_VERSION"),
         json_escape(file_label),
         json_escape(out_label),
+        outcome.blocked.is_empty(),
         json_escape(&outcome.report.encoding),
         delimiter_name(outcome.report.delimiter),
         outcome.report.rows,
         outcome.report.cols,
         changes.join(","),
-        unfixable.join(",")
+        unfixable.join(","),
+        blocked.join(",")
     )
 }
 

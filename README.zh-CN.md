@@ -53,6 +53,7 @@ mojivet --help | --version
 - 公式注入单元格加 `'` 前缀中和；
 - 逐格变更报告（`--json` 时为 JSON，含行、列、类型、动作）；
 - **不原地覆盖源文件**：`--out` 与输入相同会直接报错（退出码 2）；
+- **空文件/列数不一致（ragged）直接拒写**：退出码 2，`--out` 不创建也不覆盖，JSON 报告 `"written":false` 并列出 `blocked`——不产出误导文件、不假成功；
 - 已经丢掉的精度修不回来：科学计数（如 `6.220202E+18`）和已烘进文本的乱码只会如实列入 `unfixable`，绝不编造数字。
 
 ## 检查项目
@@ -65,7 +66,7 @@ mojivet --help | --version
 | `long-number` / `long-number-grouped` | ≥12 位纯数字，或空格/连字符分组的长数字（如银行卡号分组写法） |
 | `leading-zero` | `00123` 这类前导零，Excel 打开会丢零（`0.5` 不报） |
 | `scientific-notation-damaged` | `1.38E+16` 这类科学计数，尾数精度大概率已丢，**不可恢复** |
-| `formula-injection` | 去掉前导空格/Tab 后以 `=`、`+`、`-`、`@` 开头且不是普通带符号数字（`-42` 不报） |
+| `formula-injection` | 去掉前导空格/Tab 后以 `=`、`+`、`-`、`@` 开头且不是普通带符号数字（`-42` 不报）；只有恰好是一个 `="..."` 字符串字面量的单元格才算已保护，`="x"&SUM(1+2)&"y"` 这类拼接照样报 |
 | `date-shape-*` | `1/2`、`2-Mar`、`SEPT2`、`3月5日` 等会被 Excel 静默转成日期的文本；`2024/1/2` 只记 info |
 | `ragged-row` / `unterminated-quote` / `empty-file` | 列数与表头不一致、引号未闭合、空文件 |
 | `non-comma-delimiter` | 分隔符是 Tab/分号/竖线（info，不单独判失败） |
@@ -78,7 +79,7 @@ mojivet --help | --version
 | --- | --- |
 | `0` | `check` 干净；或 `fix` 写入成功且无不可修复项 |
 | `1` | `check` 有风险（info 级别不算）；或 `fix` 已写入但仍有不可修复项 |
-| `2` | 用法错误或 I/O 错误 |
+| `2` | 用法错误、I/O 错误，或 `fix` 拒写空文件/列数不一致输入（未产出文件） |
 
 ## MCP / AI agent
 
@@ -109,6 +110,17 @@ mojivet mcp   # stdio JSON-RPC，提供工具 check_csv
 
 - [`examples/`](examples/)：干净、GBK、长数字、公式注入、日期形状、已损坏各一份，GBK 样例附生成脚本。
 - [`demo/index.html`](demo/index.html)：单文件中文演示页，浏览器本地运行（简化版检查，结论以 CLI 为准），无网络请求。
+
+## 同系列项目
+
+同一作者的其他 Rust 小工具，均为 MIT、中英双语 README：
+
+- [pipefit](https://github.com/xiaoyuzhou21/pipefit) — 你的 CLI 对 Agent 友好吗？16 项检查 100 分。
+- [enclofit](https://github.com/xiaoyuzhou21/enclofit) — 参数化电子外壳生成器：JSON 进，STL 出。
+- [unpackvet](https://github.com/xiaoyuzhou21/unpackvet) — 解压前先体检 ZIP/TAR。
+- [sendvet](https://github.com/xiaoyuzhou21/sendvet) — 发送 Office 文件前先查里面藏着什么。
+- [allowvet](https://github.com/xiaoyuzhou21/allowvet) — 跨 agent 放行规则审计（Claude Code / Codex / Cursor）。
+- [svgvet](https://github.com/xiaoyuzhou21/svgvet) — SVG 嵌入前先审计。
 
 ## 许可证
 

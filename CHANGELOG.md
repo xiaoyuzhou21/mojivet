@@ -21,7 +21,11 @@ All notable changes to mojivet are documented here.
   逐格变更报告；不原地覆盖源文件；已丢精度如实列入 `unfixable`。
 - `mojivet mcp`：MCP stdio server，工具 `check_csv`
   （`path` / `content` / `content_base64` 三选一）。
-- 退出码：0 干净、1 有风险（或 fix 后仍有不可修复项）、2 用法/IO 错误。
+- 退出码：0 干净、1 有风险（或 fix 后仍有不可修复项）、2 用法/IO 错误
+  或 fix 拒写空文件/列数不一致输入（不创建/不覆盖 --out，JSON
+  `"written":false` + `blocked`，不假成功）。
+- 公式注入审计：只有恰好是一个 `="..."` 字符串字面量才算已保护，
+  `="x"&SUM(1+2)&"y"` 等拼接绕过照样检出。
 - 示例（干净/GBK/长数字/公式注入/日期形状/已损坏，GBK 附生成脚本）、
   单文件中文演示页、agent SKILL.md、中英 README。
 - 唯一依赖 `encoding_rs`（GB18030/Big5 解码表），其余仅用标准库手写。
