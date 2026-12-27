@@ -300,7 +300,7 @@ fn run_bin(args: &[&str], stdin_data: Option<&[u8]>) -> (i32, String, String) {
         .stderr(Stdio::piped());
     let mut child = cmd.spawn().expect("spawn mojivet");
     if let Some(data) = stdin_data {
-        child.stdin.take().unwrap().write_all(data).unwrap();
+        let _ = child.stdin.take().unwrap().write_all(data);
     }
     let out = child.wait_with_output().unwrap();
     (
@@ -477,7 +477,7 @@ fn run_bin_env(
     }
     let mut child = cmd.spawn().expect("spawn mojivet");
     if let Some(data) = stdin_data {
-        child.stdin.take().unwrap().write_all(data).unwrap();
+        let _ = child.stdin.take().unwrap().write_all(data);
     }
     let out = child.wait_with_output().unwrap();
     (
