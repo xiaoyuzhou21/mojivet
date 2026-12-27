@@ -146,6 +146,65 @@ fn quoted_string_concatenation_is_formula_injection() {
 }
 
 #[test]
+fn country_code_phone_and_long_decimal_flagged_not_formula() {
+    // `+86...` (13 digits) used to slip through clean even though the
+    // README promised country-code numbers are protected, and the
+    // grouped form was misreported as formula injection.
+    for cell in [
+        "+8613800138000",
+        "+86 138 0013 8000",
+        "+44 (20) 7123-4567",
+        "138001380001234.0",
+        "1234567890123456.78",
+    ] {
+        let ks = kinds(format!("a\n{cell}\n").as_bytes());
+        assert!(
+            ks.iter().any(|k| k.starts_with("long-number")),
+            "{cell}: {ks:?}"
+        );
+        assert!(
+            !ks.contains(&"formula-injection".to_string()),
+            "{cell}: {ks:?}"
+        );
+    }
+    // fix protects them as text and the result re-checks clean.
+    let outcome = fix(b"a,b\n+8613800138000,138001380001234.0\n");
+    assert_eq!(outcome.changes.len(), 2, "{:?}", outcome.changes);
+    let again = analyze(&outcome.output);
+    assert!(!again.has_risk(), "{:?}", again.findings);
+    // Short decimals and grouped short numbers stay clean.
+    assert!(!analyze(b"a\n1234.56\n").has_risk());
+    assert!(!analyze(b"a\n+86 1380013\n").has_risk());
+    // A `+` cell that is not phone-shaped is still formula injection.
+    assert!(kinds(b"a\n+86+SUM(A1)\n").contains(&"formula-injection".to_string()));
+}
+
+#[test]
+fn ordinary_scientific_notation_is_not_damage() {
+    // Small / negative exponents are notation the user wrote on
+    // purpose, not a long number Excel already destroyed.
+    for cell in ["1e5", "3.2E4", "1.2E-5", "6.02e2"] {
+        let report = analyze(format!("a\n{cell}\n").as_bytes());
+        assert!(!report.has_risk(), "{cell}: {:?}", report.findings);
+    }
+    // Large positive exponents still mean lost trailing digits.
+    for cell in ["1.38E+16", "9.99E+11", "1E+12"] {
+        let ks = kinds(format!("a\n{cell}\n").as_bytes());
+        assert!(
+            ks.contains(&"scientific-notation-damaged".to_string()),
+            "{cell}: {ks:?}"
+        );
+    }
+}
+
+#[test]
+fn newline_prefixed_formula_flagged() {
+    // `\r=SUM(...)` was already caught; `\n=SUM(...)` was not.
+    let ks = kinds(b"a,b\n\"\n=SUM(A1)\",x\n");
+    assert!(ks.contains(&"formula-injection".to_string()), "{ks:?}");
+}
+
+#[test]
 fn date_shape_risks() {
     let ks = kinds("a,b,c,d\n1/2,2-Mar,SEPT2,2024/1/2\n".as_bytes());
     assert!(ks.contains(&"date-shape-ambiguous".to_string()), "{ks:?}");

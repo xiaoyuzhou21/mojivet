@@ -83,9 +83,9 @@ mojivet --help | --version
 | `non-utf8-encoding` | 检测为 GB18030（GBK 家族）/ Big5 / UTF-16；GBK 与 Big5 的区分是启发式，报告带 `encoding_confidence`（high/medium/low） |
 | `utf8-without-bom` | UTF-8 无 BOM，Windows Excel 可能猜错编码 |
 | `mojibake-suspected` | 文本里已有乱码迹象（`�`、`锟斤拷`、UTF-8 被按 Latin-1 解的痕迹、私用区字符、控制字符） |
-| `long-number` / `long-number-grouped` | ≥12 位纯数字，或空格/连字符分组的长数字（如银行卡号分组写法） |
+| `long-number` / `long-number-grouped` | ≥12 位纯数字、空格/连字符分组的长数字（如银行卡号分组写法）、`+86…` 带国家码手机号、长小数（如 `138001380001234.0`） |
 | `leading-zero` | `00123` 这类前导零，Excel 打开会丢零（`0.5` 不报） |
-| `scientific-notation-damaged` | `1.38E+16` 这类科学计数，尾数精度大概率已丢，**不可恢复** |
+| `scientific-notation-damaged` | `1.38E+16` 这类大指数科学计数，尾数精度大概率已丢，**不可恢复**（`1e5`、`1.2E-5` 等普通科学计数不报） |
 | `formula-injection` | 去掉前导空格/Tab 后以 `=`、`+`、`-`、`@` 开头且不是普通带符号数字（`-42` 不报）；只有恰好是一个 `="..."` 字符串字面量的单元格才算已保护，`="x"&SUM(1+2)&"y"` 这类拼接照样报 |
 | `date-shape-*` | `1/2`、`2-Mar`、`SEPT2`、`3月5日` 等会被 Excel 静默转成日期的文本；`2024/1/2` 只记 info |
 | `ragged-row` / `unterminated-quote` / `empty-file` | 列数与表头不一致、引号未闭合、空文件 |
@@ -117,7 +117,7 @@ mojivet mcp   # stdio JSON-RPC，提供工具 check_csv
 
 - GBK 与 Big5 区分是启发式：两者都能解码的短文件置信度为 low，结论可能错；`fix` 按检测结果转码前请看一眼 `encoding_confidence`。
 - 已损坏的值修不回来：科学计数尾数、已变成 `锟斤拷` 的文本，丢失的信息不在文件里了。
-- 11 位手机号本身在 Excel 的 15 位有效数字内，不报；带国家码 `86` 变 13 位后会被保护。
+- 11 位手机号本身在 Excel 的 15 位有效数字内，不报；带国家码 `86` 变 13 位后会被保护（带不带 `+`、分不分组都算）。
 - 公式注入只覆盖 `=` `+` `-` `@` 四种开头（OWASP 的 `|`、`%` 开头不在范围内）；`fix` 的 `'` 前缀在部分非 Excel 工具里会显示出来。
 - `fix` 把分隔符统一成逗号；日期形状保护（`="1/2"`）同理只对 Excel 语义友好。
 - 不是杀毒软件，不判断文件“是否有毒”，只查上面列出的 CSV 风险。

@@ -68,7 +68,7 @@ mojivet --help | --version
 
 ## Checks
 
-Encoding detection (UTF-8 / UTF-8 BOM / ASCII / UTF-16LE/BE by BOM, GB18030 (GBK family) vs Big5 heuristically with an `encoding_confidence` of high/medium/low), delimiter detection (comma/tab/semicolon/pipe), mojibake signs already in the text, `long-number` (≥12 digits, incl. grouped forms), `leading-zero`, `scientific-notation-damaged`, `formula-injection` (`=` `+` `-` `@` after optional leading spaces/tabs; plain signed numbers like `-42` are fine; only a cell that is exactly one `="..."` string literal counts as protected — concatenation like `="x"&SUM(1+2)&"y"` is flagged), `date-shape-*` (`1/2`, `2-Mar`, `SEPT2`, `3月5日`; ISO-like `2024/1/2` is info only), `ragged-row`, `unterminated-quote`, `empty-file`. Quoted fields with embedded commas/newlines are parsed properly.
+Encoding detection (UTF-8 / UTF-8 BOM / ASCII / UTF-16LE/BE by BOM, GB18030 (GBK family) vs Big5 heuristically with an `encoding_confidence` of high/medium/low), delimiter detection (comma/tab/semicolon/pipe), mojibake signs already in the text, `long-number` (≥12 digits, incl. grouped forms, `+86…` country-code phone numbers and long decimals like `138001380001234.0`), `leading-zero`, `scientific-notation-damaged` (only large positive exponents like `1.38E+16`; ordinary `1e5` / `1.2E-5` is not flagged), `formula-injection` (`=` `+` `-` `@` after optional leading spaces/tabs; plain signed numbers like `-42` are fine; only a cell that is exactly one `="..."` string literal counts as protected — concatenation like `="x"&SUM(1+2)&"y"` is flagged), `date-shape-*` (`1/2`, `2-Mar`, `SEPT2`, `3月5日`; ISO-like `2024/1/2` is info only), `ragged-row`, `unterminated-quote`, `empty-file`. Quoted fields with embedded commas/newlines are parsed properly.
 
 ## Exit codes
 
@@ -90,7 +90,7 @@ Reports contain row, column, type and a masked preview (e.g. `110***34`) only �
 
 - GBK vs Big5 separation is heuristic; short files that decode cleanly both ways get `low` confidence and can be mislabelled. Check `encoding_confidence` before trusting a transcode.
 - Already-damaged values stay damaged: scientific-notation tails and text already turned into mojibake cannot be recovered from the file.
-- An 11-digit phone number fits Excel's 15 significant digits and is not flagged; with country code `86` (13 digits) it is protected.
+- An 11-digit phone number fits Excel's 15 significant digits and is not flagged; with country code `86` (13 digits, with or without the leading `+`, grouped or not) it is protected.
 - Formula injection covers the `=` `+` `-` `@` prefixes only (OWASP's `|` and `%` are out of scope); the `'` prefix `fix` adds may be visible in some non-Excel tools.
 - `fix` normalises the delimiter to comma; date-shape protection (`="1/2"`) is Excel-oriented.
 - Not an antivirus; it checks only the CSV risks listed above.

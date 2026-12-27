@@ -1,6 +1,6 @@
 [package]
 name = "mojivet"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.74"
 description = "Fix Chinese CSV mojibake before Excel eats it: encoding check, long-number protection, formula-injection audit. Rust CLI + MCP stdio + JSON + exit codes for AI agents."

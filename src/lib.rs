@@ -409,12 +409,38 @@ fn is_protected(cell: &str) -> bool {
     false // never closed
 }
 
+/// A phone number written with its country code, grouped or not:
+/// `+8613800138000`, `+86 138 0013 8000`, `+44 (20) 7123-4567`.
+/// Excel drops the `+` (and may coerce the digits), so it belongs in
+/// the long-number audit -- but it is data, not a formula, and must
+/// not be reported as formula injection.
+fn is_country_code_phone(t: &str) -> bool {
+    phone_digit_count(t).is_some_and(|digits| digits >= 12)
+}
+
+/// Digits in a `+`-prefixed phone-shaped cell, or `None` if the cell
+/// is not phone-shaped. Shorter phone shapes (`+86 138`) are not long
+/// numbers, but they are still data, not formulas.
+fn phone_digit_count(t: &str) -> Option<usize> {
+    let rest = t.strip_prefix('+')?;
+    let digits = rest.chars().filter(|c| c.is_ascii_digit()).count();
+    (digits >= 7
+        && rest
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, ' ' | '-' | '(' | ')'))
+        && rest.starts_with(|c: char| c.is_ascii_digit()))
+    .then_some(digits)
+}
+
 fn formula_injection(cell: &str) -> bool {
     if is_protected(cell) {
         return false;
     }
     // Excel ignores leading spaces/tabs before a formula, so do we.
-    let t = cell.trim_start_matches([' ', '\t', '\r', '\u{b}', '\u{c}', '\u{feff}']);
+    let t = cell.trim_start_matches([' ', '\t', '\r', '\n', '\u{b}', '\u{c}', '\u{feff}']);
+    if phone_digit_count(t).is_some() {
+        return false;
+    }
     let mut chars = t.chars();
     match chars.next() {
         Some('=') => chars.next().is_some(),
@@ -437,6 +463,27 @@ fn long_number_kind(cell: &str) -> Option<&'static str> {
     let t = cell.trim();
     if t.len() >= 12 && t.chars().all(|c| c.is_ascii_digit()) {
         return Some("long-number");
+    }
+    // Country-code phone numbers: the `+` is dropped by Excel and the
+    // digits coerced, so protect them like any other long number.
+    if is_country_code_phone(t) {
+        return Some(if t.contains([' ', '-', '(', ')']) {
+            "long-number-grouped"
+        } else {
+            "long-number"
+        });
+    }
+    // Long decimals, including the `138001380001234.0` shape a float
+    // round-trip leaves behind: a 12+ digit integer part already sits
+    // at Excel's 15-significant-digit cliff, fraction or not.
+    if let Some((int_part, frac_part)) = t.split_once('.') {
+        if int_part.len() >= 12
+            && int_part.chars().all(|c| c.is_ascii_digit())
+            && !frac_part.is_empty()
+            && frac_part.chars().all(|c| c.is_ascii_digit())
+        {
+            return Some("long-number");
+        }
     }
     // Grouped digits such as a bank card written `6222 0202 1234 5678`:
     // Excel still coerces some grouped forms and drops precision.
@@ -474,8 +521,15 @@ fn scientific_notation(cell: &str) -> bool {
     if !is_plain_number(mantissa) || mantissa.starts_with(['+', '-']) {
         return false;
     }
-    let exp = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
-    !exp.is_empty() && exp.chars().all(|c| c.is_ascii_digit())
+    // Only a large positive exponent looks like a long number Excel
+    // already chewed up (`1.38E+16`). Small or negative exponents
+    // (`1e5`, `3.2E4`, `1.2E-5`) are ordinary scientific notation a
+    // user wrote on purpose; flagging them as damaged was a false
+    // positive that also made `fix` report them unfixable.
+    match exponent.parse::<i32>() {
+        Ok(exp) => exp >= 11,
+        Err(_) => false,
+    }
 }
 
 const MONTHS: [&str; 12] = [

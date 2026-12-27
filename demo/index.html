@@ -136,14 +136,18 @@ const isProtected = s => s.trim().startsWith("'") || /^="([^"]|"")*"$/.test(s.tr
 function checkCell(cell) {
   const t = cell.trim();
   if (!t || isProtected(cell)) return null;
-  const lead = cell.replace(/^[ \t\r]+/, "");
+  const lead = cell.replace(/^[ \t\r\n]+/, "");
+  // Phone-shaped +86... cells are data, not formulas.
+  const phoneDigits = /^\+[0-9][0-9 ()-]*$/.test(lead)
+    ? lead.replace(/\D/g, "").length : 0;
   if (/^=.+/.test(lead) || /^@[A-Za-z0-9_("]/.test(lead) ||
-      (/^[+-]/.test(lead) && !isPlainNumber(lead) && /^[+-][A-Za-z0-9($".]/.test(lead)))
+      (phoneDigits < 7 && /^[+-]/.test(lead) && !isPlainNumber(lead) && /^[+-][A-Za-z0-9($".]/.test(lead)))
     return ["formula-injection", "high", "以 = + - @ 开头，Excel 可能当公式执行"];
-  if (/^\d+(\.\d+)?[eE][+-]?\d+$/.test(t))
-    return ["scientific-notation-damaged", "high", "科学计数，尾数精度大概率已丢，不可恢复"];
-  if (/^\d{12,}$/.test(t))
-    return ["long-number", "warn", "12 位以上长数字，Excel 只保留 15 位有效数字"];
+  const sci = t.match(/^\d+(\.\d+)?[eE]([+-]?\d+)$/);
+  if (sci && parseInt(sci[2], 10) >= 11)
+    return ["scientific-notation-damaged", "high", "大指数科学计数，尾数精度大概率已丢，不可恢复"];
+  if (/^\d{12,}$/.test(t) || phoneDigits >= 12 || /^\d{12,}\.\d+$/.test(t))
+    return ["long-number", "warn", "12 位以上长数字（含带国家码手机号、长小数），Excel 只保留 15 位有效数字"];
   if (/^0\d+$/.test(t) || /^0\d+\.\d+$/.test(t))
     return ["leading-zero", "warn", "前导零会被 Excel 丢掉"];
   if (/^\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?$/.test(t) ||
