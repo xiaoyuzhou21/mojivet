@@ -1,0 +1,88 @@
+[简体中文](README.zh-CN.md) | English
+
+# mojivet
+
+**Vet your Chinese CSV before Excel gets to it — mojibake, long numbers, and formula injection, checked and fixed.**
+
+[![CI](https://img.shields.io/github/actions/workflow/status/xiaoyuzhou21/mojivet/ci.yml?branch=main&label=CI)](https://github.com/xiaoyuzhou21/mojivet/actions)
+[![Release](https://img.shields.io/github/v/release/xiaoyuzhou21/mojivet)](https://github.com/xiaoyuzhou21/mojivet/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**~586 KiB · Rust CLI + MCP stdio · JSON + exit codes for agents/CI · reports carry row, column, type and a masked preview only — full long numbers are never echoed.**
+
+Install: download a [release binary](https://github.com/xiaoyuzhou21/mojivet/releases) (Linux/macOS/Windows), or build from source:
+
+```sh
+git clone https://github.com/xiaoyuzhou21/mojivet && cd mojivet && cargo build --release
+```
+
+The three classic Chinese-CSV accidents, checked in one pass and fixed where fixable:
+
+1. **Mojibake** — a GBK file opened as UTF-8, or UTF-8 without BOM guessed wrong by Windows Excel.
+2. **Long-number damage** — 18-digit ID / bank-card numbers truncated to Excel's 15 significant digits (tail becomes zeros, shown as scientific notation); leading-zero codes like `00123` become `123`.
+3. **Formula injection** — cells starting with `=`, `+`, `-`, `@` that Excel runs as formulas (CSV injection).
+
+```console
+$ mojivet check examples/gbk.csv
+$ mojivet fix examples/gbk.csv --out gbk-fixed.csv --json
+$ mojivet check gbk-fixed.csv   # exit code 0
+```
+
+## Commands
+
+```sh
+mojivet check <file|-> [--json]          # inspect; - reads stdin
+mojivet fix <file|-> --out <file|-> [--json]
+mojivet mcp                              # MCP stdio server, tool: check_csv
+mojivet --help | --version
+```
+
+`fix` writes UTF-8 BOM + comma-delimited + CRLF CSV (opens cleanly in Excel), and:
+
+- protects long numbers (≥12 digits), leading zeros and date-shaped text as `="..."` so Excel shows them verbatim;
+- neutralises formula-injection cells with a leading `'`;
+- reports every changed cell (`--json` for machine-readable output);
+- **never overwrites the input in place** (`--out` equal to the input is an error, exit 2);
+- cannot recover precision that is already gone: scientific-notation values and mojibake already baked into the text are listed under `unfixable`, never invented.
+
+## Checks
+
+Encoding detection (UTF-8 / UTF-8 BOM / ASCII / UTF-16LE/BE by BOM, GB18030 (GBK family) vs Big5 heuristically with an `encoding_confidence` of high/medium/low), delimiter detection (comma/tab/semicolon/pipe), mojibake signs already in the text, `long-number` (≥12 digits, incl. grouped forms), `leading-zero`, `scientific-notation-damaged`, `formula-injection` (`=` `+` `-` `@` after optional leading spaces/tabs; plain signed numbers like `-42` are fine), `date-shape-*` (`1/2`, `2-Mar`, `SEPT2`, `3月5日`; ISO-like `2024/1/2` is info only), `ragged-row`, `unterminated-quote`, `empty-file`. Quoted fields with embedded commas/newlines are parsed properly.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | `check` clean; or `fix` written with nothing unfixable |
+| `1` | `check` found risks (info-level findings don't count); or `fix` written but unfixable items remain |
+| `2` | Usage or I/O error |
+
+## MCP / AI agents
+
+`mojivet mcp` serves one tool, `check_csv`, over stdio JSON-RPC. Pass exactly one of `path`, `content` (UTF-8 text), or `content_base64` (raw bytes — use this for GBK/Big5 files). It returns the same JSON report as `check --json`. There is also an agent [SKILL.md](skills/mojivet/SKILL.md).
+
+## Privacy
+
+Reports contain row, column, type and a masked preview (e.g. `110***34`) only — **full long numbers are never echoed**. `check` is read-only, there are no network requests, and no cell formula is ever executed. All sample data is invented.
+
+## Limitations, stated plainly
+
+- GBK vs Big5 separation is heuristic; short files that decode cleanly both ways get `low` confidence and can be mislabelled. Check `encoding_confidence` before trusting a transcode.
+- Already-damaged values stay damaged: scientific-notation tails and text already turned into mojibake cannot be recovered from the file.
+- An 11-digit phone number fits Excel's 15 significant digits and is not flagged; with country code `86` (13 digits) it is protected.
+- Formula injection covers the `=` `+` `-` `@` prefixes only (OWASP's `|` and `%` are out of scope); the `'` prefix `fix` adds may be visible in some non-Excel tools.
+- `fix` normalises the delimiter to comma; date-shape protection (`="1/2"`) is Excel-oriented.
+- Not an antivirus; it checks only the CSV risks listed above.
+
+## Dependency
+
+Exactly one: [`encoding_rs`](https://crates.io/crates/encoding_rs) for the WHATWG GB18030 / Big5 decoder tables (too large to hand-roll correctly). CSV parsing, JSON, MCP and the CLI are hand-written on std only.
+
+## Examples and demo
+
+- [`examples/`](examples/) — clean, GBK (with generator script), long-number, formula-injection, date-risk and already-damaged samples.
+- [`demo/index.html`](demo/index.html) — single-file Chinese demo page, runs locally in the browser (simplified checks; the CLI is authoritative), no network requests.
+
+## License
+
+MIT, Copyright Alejandro. See [LICENSE](LICENSE) and [SECURITY.md](SECURITY.md).

@@ -1,0 +1,259 @@
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+use mojivet::{analyze, base64_decode, fix, json, mask, report_json};
+
+fn kinds(bytes: &[u8]) -> Vec<String> {
+    analyze(bytes)
+        .findings
+        .iter()
+        .map(|f| f.kind.clone())
+        .collect()
+}
+
+#[test]
+fn clean_ascii_csv_has_no_risk() {
+    let report = analyze(b"name,score\nalice,90\nbob,85\n");
+    assert_eq!(report.encoding, "ascii");
+    assert!(!report.has_risk(), "{:?}", report.findings);
+    assert_eq!(report.rows, 3);
+    assert_eq!(report.cols, 2);
+}
+
+#[test]
+fn utf8_bom_is_clean_and_utf8_without_bom_warns() {
+    let mut bom = vec![0xEF, 0xBB, 0xBF];
+    bom.extend_from_slice("姓名,分数\n小明,90\n".as_bytes());
+    let report = analyze(&bom);
+    assert_eq!(report.encoding, "utf-8-bom");
+    assert!(!report.has_risk(), "{:?}", report.findings);
+
+    let no_bom = analyze("姓名,分数\n小明,90\n".as_bytes());
+    assert_eq!(no_bom.encoding, "utf-8");
+    assert!(kinds("姓名,分数\n小明,90\n".as_bytes()).contains(&"utf8-without-bom".to_string()));
+}
+
+#[test]
+fn gbk_bytes_detected_as_gb18030() {
+    // 姓名,电话,这是简体中文测试,国时为来对开 in GBK
+    let bytes: &[u8] = &[
+        208, 213, 195, 251, 44, 181, 231, 187, 176, 44, 213, 226, 202, 199, 188, 242, 204, 229,
+        214, 208, 206, 196, 178, 226, 202, 212, 44, 185, 250, 202, 177, 206, 170, 192, 180, 182,
+        212, 191, 170, 10,
+    ];
+    let report = analyze(bytes);
+    assert_eq!(report.encoding, "gb18030");
+    assert!(report.text.contains("这是简体中文测试"));
+    assert!(report.has_risk());
+}
+
+#[test]
+fn big5_bytes_detected_as_big5() {
+    // 姓名,電話,這是繁體中文測試,國時為來對開 in Big5
+    let bytes: &[u8] = &[
+        169, 109, 166, 87, 44, 185, 113, 184, 220, 44, 179, 111, 172, 79, 193, 99, 197, 233, 164,
+        164, 164, 229, 180, 250, 184, 213, 44, 176, 234, 174, 201, 172, 176, 168, 211, 185, 239,
+        182, 125, 10,
+    ];
+    let report = analyze(bytes);
+    assert_eq!(report.encoding, "big5", "text: {}", report.text);
+    assert!(report.text.contains("繁體"));
+}
+
+#[test]
+fn long_number_flagged_and_masked() {
+    let report = analyze(b"id,phone\n1,138001380001234\n");
+    let f = report
+        .findings
+        .iter()
+        .find(|f| f.kind == "long-number")
+        .expect("long number finding");
+    assert_eq!((f.row, f.col), (Some(2), Some(2)));
+    assert_eq!(f.masked.as_deref(), Some("138***34"));
+    // The full value must never appear in the JSON report.
+    let json = report_json(&report, "x.csv");
+    assert!(!json.contains("138001380001234"), "{json}");
+}
+
+#[test]
+fn leading_zero_and_scientific_notation_flagged() {
+    let ks = kinds(b"code,card\n00123,1.3800138E+16\n");
+    assert!(ks.contains(&"leading-zero".to_string()), "{ks:?}");
+    assert!(
+        ks.contains(&"scientific-notation-damaged".to_string()),
+        "{ks:?}"
+    );
+    // 0.5 is a normal decimal, not a leading-zero problem.
+    assert!(!kinds(b"a\n0.5\n").contains(&"leading-zero".to_string()));
+}
+
+#[test]
+fn formula_injection_variants() {
+    let csv = "a,b,c,d,e,f\n=cmd|' /C calc'!A0,+2+2,-2+3,@SUM(A1:A9),-42,hello\n";
+    let report = analyze(csv.as_bytes());
+    let hits: Vec<usize> = report
+        .findings
+        .iter()
+        .filter(|f| f.kind == "formula-injection")
+        .filter_map(|f| f.col)
+        .collect();
+    assert_eq!(hits, vec![1, 2, 3, 4], "{:?}", report.findings);
+}
+
+#[test]
+fn protected_and_apostrophe_cells_are_clean() {
+    // What fix writes must re-check clean.
+    let csv = "a,b\n\"=\"\"00123\"\"\",'=not-a-formula\n";
+    let report = analyze(csv.as_bytes());
+    assert!(!report.has_risk(), "{:?}", report.findings);
+}
+
+#[test]
+fn date_shape_risks() {
+    let ks = kinds("a,b,c,d\n1/2,2-Mar,SEPT2,2024/1/2\n".as_bytes());
+    assert!(ks.contains(&"date-shape-ambiguous".to_string()), "{ks:?}");
+    assert!(ks.contains(&"date-shape-month-name".to_string()), "{ks:?}");
+    assert!(ks.contains(&"date-shape-gene".to_string()), "{ks:?}");
+    // ISO-like is info only and does not fail the check by itself.
+    let report = analyze(b"a\n2024/1/2\n");
+    assert!(!report.has_risk(), "{:?}", report.findings);
+}
+
+#[test]
+fn delimiter_and_ragged_and_mojibake() {
+    let tsv = analyze("姓名\t分数\n小明\t90\n".as_bytes());
+    assert_eq!(tsv.delimiter, '\t');
+    let semi = analyze(b"a;b\n1;2\n");
+    assert_eq!(semi.delimiter, ';');
+
+    assert!(kinds(b"a,b,c\n1,2\n").contains(&"ragged-row".to_string()));
+    assert!(kinds("a\n锟斤拷\n".as_bytes()).contains(&"mojibake-suspected".to_string()));
+    assert!(kinds(b"").contains(&"empty-file".to_string()));
+}
+
+#[test]
+fn quoted_fields_with_commas_and_newlines() {
+    let report = analyze(b"a,b\n\"hello, world\",\"line1\nline2\"\n");
+    assert_eq!(report.rows, 2);
+    assert_eq!(report.records[1][0], "hello, world");
+    assert_eq!(report.records[1][1], "line1\nline2");
+    assert!(!report.has_risk(), "{:?}", report.findings);
+}
+
+#[test]
+fn fix_protects_and_roundtrips_clean() {
+    let input = "姓名,电话,编号,备注\n小明,138001380001234,00123,=SUM(A1:A9)\n";
+    let outcome = fix(input.as_bytes());
+    assert!(outcome.output.starts_with(&[0xEF, 0xBB, 0xBF]), "BOM");
+    let text = String::from_utf8(outcome.output.clone()).unwrap();
+    assert!(text.contains("\"=\"\"138001380001234\"\"\""), "{text}");
+    assert!(text.contains("\"=\"\"00123\"\"\""), "{text}");
+    assert!(text.contains("'=SUM(A1:A9)"), "{text}");
+    assert_eq!(outcome.changes.len(), 3);
+    assert!(outcome.unfixable.is_empty());
+    // Re-checking the fixed file is clean.
+    let again = analyze(&outcome.output);
+    assert!(!again.has_risk(), "{:?}", again.findings);
+}
+
+#[test]
+fn fix_transcodes_gbk_to_utf8_bom() {
+    let bytes: &[u8] = &[208, 213, 195, 251, 44, 181, 231, 187, 176, 10]; // 姓名,电话
+    let outcome = fix(bytes);
+    let text = String::from_utf8(outcome.output).unwrap();
+    assert!(text.starts_with('\u{feff}'));
+    assert!(text.contains("姓名,电话"), "{text}");
+    assert_eq!(outcome.report.encoding, "gb18030");
+}
+
+#[test]
+fn fix_reports_unfixable_scientific_notation() {
+    let outcome = fix(b"card\n1.38E+16\n");
+    assert_eq!(outcome.unfixable.len(), 1);
+    assert_eq!(outcome.unfixable[0].kind, "scientific-notation-damaged");
+    // The damaged value is passed through, never "repaired" by invention.
+    let text = String::from_utf8(outcome.output).unwrap();
+    assert!(text.contains("1.38E+16"), "{text}");
+}
+
+#[test]
+fn mask_never_reveals_full_value() {
+    assert_eq!(mask("138001380001234"), "138***34");
+    assert_eq!(mask("00123"), "0***");
+    assert_eq!(mask(""), "***");
+}
+
+#[test]
+fn json_parser_and_base64() {
+    let v = json::parse(r#"{"a":[1,"x\n",true,null],"b":{"c":"中文"}}"#).unwrap();
+    assert_eq!(v.get("b").unwrap().get("c").unwrap().as_str(), Some("中文"));
+    assert!(json::parse("{oops").is_none());
+    assert_eq!(base64_decode("TWFu").unwrap(), b"Man");
+    assert_eq!(base64_decode("TWE=").unwrap(), b"Ma");
+    assert_eq!(base64_decode("TQ==").unwrap(), b"M");
+    assert!(base64_decode("!!!").is_none());
+}
+
+// --- binary-level tests -----------------------------------------------------
+
+fn run_bin(args: &[&str], stdin_data: Option<&[u8]>) -> (i32, String, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mojivet"));
+    cmd.args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().expect("spawn mojivet");
+    if let Some(data) = stdin_data {
+        child.stdin.take().unwrap().write_all(data).unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn cli_exit_codes_and_stdin() {
+    let (code, out, _) = run_bin(&["--version"], None);
+    assert_eq!(code, 0);
+    assert!(out.starts_with("mojivet "), "{out}");
+
+    let (code, out, _) = run_bin(&["check", "-", "--json"], Some(b"a,b\n1,2\n"));
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("\"verdict\":\"clean\""), "{out}");
+
+    let (code, out, _) = run_bin(&["check", "-", "--json"], Some(b"a\n=SUM(A1)\n"));
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("formula-injection"), "{out}");
+
+    let (code, _, _) = run_bin(&["check", "/nonexistent/nope.csv"], None);
+    assert_eq!(code, 2);
+    let (code, _, _) = run_bin(&["bogus"], None);
+    assert_eq!(code, 2);
+    let (code, _, _) = run_bin(&["fix", "-"], Some(b"a\n1\n"));
+    assert_eq!(code, 2, "fix without --out is a usage error");
+}
+
+#[test]
+fn cli_mcp_stdio_check_csv() {
+    let requests = concat!(
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n",
+        "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"check_csv\",\"arguments\":{\"content\":\"a\\n138001380001234\\n\"}}}\n",
+    );
+    let (code, out, _) = run_bin(&["mcp"], Some(requests.as_bytes()));
+    assert_eq!(code, 0, "{out}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 3, "notification gets no reply: {out}");
+    assert!(lines[0].contains("\"serverInfo\""), "{}", lines[0]);
+    assert!(lines[1].contains("check_csv"), "{}", lines[1]);
+    assert!(lines[2].contains("long-number"), "{}", lines[2]);
+    assert!(
+        !lines[2].contains("138001380001234"),
+        "masked: {}",
+        lines[2]
+    );
+}

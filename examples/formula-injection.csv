@@ -1,0 +1,6 @@
+name,comment,amount
+alice,=SUM(A1:A9),100
+bob,+2+2,200
+carol,-2+3,300
+dave,@SUM(A1:A9),400
+erin,-42,500

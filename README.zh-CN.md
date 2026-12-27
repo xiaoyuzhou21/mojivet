@@ -1,0 +1,115 @@
+简体中文 | [English](README.md)
+
+# mojivet
+
+**中文 CSV 先过一遍，再交给 Excel——别让乱码、长数字和公式注入先下手。**
+
+[![CI](https://img.shields.io/github/actions/workflow/status/xiaoyuzhou21/mojivet/ci.yml?branch=main&label=CI)](https://github.com/xiaoyuzhou21/mojivet/actions)
+[![Release](https://img.shields.io/github/v/release/xiaoyuzhou21/mojivet)](https://github.com/xiaoyuzhou21/mojivet/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**约 586 KiB · Rust CLI + MCP stdio · JSON + 退出码供 agent/CI 做门禁 · 报告只给行列号与类型，长数字打码，绝不回显完整值。**
+
+安装：下载 [Release 二进制](https://github.com/xiaoyuzhou21/mojivet/releases)（Linux/macOS/Windows），或从源码构建：
+
+```sh
+git clone https://github.com/xiaoyuzhou21/mojivet && cd mojivet && cargo build --release
+```
+
+三件最常见的中文 CSV 事故，`mojivet` 一次查清、能修的直接修：
+
+1. **乱码**：GBK 文件被按 UTF-8 打开、UTF-8 无 BOM 被 Windows Excel 猜错编码，满屏 `锟斤拷`。
+2. **长数字损坏**：18 位身份证号、银行卡号被 Excel 截成 15 位有效数字，后几位变 0，还显示成科学计数；前导零工号 `00123` 变 `123`。
+3. **公式注入**：`=SUM(...)`、`+2+2`、`@SUM(...)` 这类单元格在 Excel 里会被当公式执行（CSV injection）。
+
+```console
+$ mojivet check examples/gbk.csv
+文件 file: examples/gbk.csv
+编码 encoding: gb18030 (confidence: low)  分隔符 delimiter: ','  行列 rows×cols: 4×4
+[warn] non-utf8-encoding 全文件: detected gb18030 (low confidence, heuristic): ...
+[warn] long-number 第2行第3列 [110***34]: 12+ digit number: ...
+结果 verdict: risks-found
+
+$ mojivet fix examples/gbk.csv --out gbk-fixed.csv --json
+{"tool":"mojivet",...,"encoding_from":"gb18030","encoding_to":"utf-8-bom",...,
+ "changes":[{"row":2,"col":3,"kind":"long-number","action":"protect-as-text"},...],
+ "unfixable":[]}
+
+$ mojivet check gbk-fixed.csv   # 退出码 0
+```
+
+## 命令
+
+```sh
+mojivet check <file|-> [--json]          # 检测；- 表示 stdin
+mojivet fix <file|-> --out <file|-> [--json]
+mojivet mcp                              # MCP stdio server，工具 check_csv
+mojivet --help | --version
+```
+
+`fix` 输出 UTF-8 BOM + 逗号分隔 + CRLF 的 CSV（Excel 打开不乱码），并且：
+
+- 长数字（≥12 位）、前导零、日期形状文本用 `="..."` 文本保护，Excel 原样显示；
+- 公式注入单元格加 `'` 前缀中和；
+- 逐格变更报告（`--json` 时为 JSON，含行、列、类型、动作）；
+- **不原地覆盖源文件**：`--out` 与输入相同会直接报错（退出码 2）；
+- 已经丢掉的精度修不回来：科学计数（如 `6.220202E+18`）和已烘进文本的乱码只会如实列入 `unfixable`，绝不编造数字。
+
+## 检查项目
+
+| 类型 kind | 含义 |
+| --- | --- |
+| `non-utf8-encoding` | 检测为 GB18030（GBK 家族）/ Big5 / UTF-16；GBK 与 Big5 的区分是启发式，报告带 `encoding_confidence`（high/medium/low） |
+| `utf8-without-bom` | UTF-8 无 BOM，Windows Excel 可能猜错编码 |
+| `mojibake-suspected` | 文本里已有乱码迹象（`�`、`锟斤拷`、UTF-8 被按 Latin-1 解的痕迹、私用区字符、控制字符） |
+| `long-number` / `long-number-grouped` | ≥12 位纯数字，或空格/连字符分组的长数字（如银行卡号分组写法） |
+| `leading-zero` | `00123` 这类前导零，Excel 打开会丢零（`0.5` 不报） |
+| `scientific-notation-damaged` | `1.38E+16` 这类科学计数，尾数精度大概率已丢，**不可恢复** |
+| `formula-injection` | 去掉前导空格/Tab 后以 `=`、`+`、`-`、`@` 开头且不是普通带符号数字（`-42` 不报） |
+| `date-shape-*` | `1/2`、`2-Mar`、`SEPT2`、`3月5日` 等会被 Excel 静默转成日期的文本；`2024/1/2` 只记 info |
+| `ragged-row` / `unterminated-quote` / `empty-file` | 列数与表头不一致、引号未闭合、空文件 |
+| `non-comma-delimiter` | 分隔符是 Tab/分号/竖线（info，不单独判失败） |
+
+分隔符自动检测（逗号/Tab/分号/竖线）；CSV 解析支持引号字段、字段内逗号与换行。
+
+## 退出码
+
+| 退出码 | 含义 |
+| --- | --- |
+| `0` | `check` 干净；或 `fix` 写入成功且无不可修复项 |
+| `1` | `check` 有风险（info 级别不算）；或 `fix` 已写入但仍有不可修复项 |
+| `2` | 用法错误或 I/O 错误 |
+
+## MCP / AI agent
+
+```sh
+mojivet mcp   # stdio JSON-RPC，提供工具 check_csv
+```
+
+`check_csv` 三选一传参：`path`（本机文件路径）、`content`（UTF-8 文本）、`content_base64`（原始字节，GBK/Big5 文件用这个）。返回与 `check --json` 相同的 JSON 报告。仓库里还有给 agent 用的 [SKILL.md](skills/mojivet/SKILL.md)。
+
+## 隐私
+
+报告只包含行、列、类型和打码预览（如 `110***34`），**从不回显完整长数字**。`check` 只读；无网络请求；不执行单元格里的任何公式。示例数据全部虚构。
+
+## 局限（说清楚）
+
+- GBK 与 Big5 区分是启发式：两者都能解码的短文件置信度为 low，结论可能错；`fix` 按检测结果转码前请看一眼 `encoding_confidence`。
+- 已损坏的值修不回来：科学计数尾数、已变成 `锟斤拷` 的文本，丢失的信息不在文件里了。
+- 11 位手机号本身在 Excel 的 15 位有效数字内，不报；带国家码 `86` 变 13 位后会被保护。
+- 公式注入只覆盖 `=` `+` `-` `@` 四种开头（OWASP 的 `|`、`%` 开头不在范围内）；`fix` 的 `'` 前缀在部分非 Excel 工具里会显示出来。
+- `fix` 把分隔符统一成逗号；日期形状保护（`="1/2"`）同理只对 Excel 语义友好。
+- 不是杀毒软件，不判断文件“是否有毒”，只查上面列出的 CSV 风险。
+
+## 依赖
+
+只有一个依赖：[`encoding_rs`](https://crates.io/crates/encoding_rs)，提供 WHATWG 标准的 GB18030 / Big5 解码表（手写码表既大又容易错）。其余 CSV 解析、JSON、MCP、CLI 全部手写、仅用标准库。
+
+## 示例与演示
+
+- [`examples/`](examples/)：干净、GBK、长数字、公式注入、日期形状、已损坏各一份，GBK 样例附生成脚本。
+- [`demo/index.html`](demo/index.html)：单文件中文演示页，浏览器本地运行（简化版检查，结论以 CLI 为准），无网络请求。
+
+## 许可证
+
+MIT，Copyright Alejandro。见 [LICENSE](LICENSE)。安全问题见 [SECURITY.md](SECURITY.md)。

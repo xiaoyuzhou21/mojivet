@@ -1,0 +1,200 @@
+name: Release
+
+# Pushing a v* tag builds five platform archives, checksums them with
+# SHA256, and publishes a GitHub Release. The tag must match the
+# version in Cargo.toml.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x86_64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            bin: mojivet
+          - label: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            bin: mojivet
+          - label: macos-arm64
+            os: macos-14
+            target: aarch64-apple-darwin
+            bin: mojivet
+          - label: macos-x86_64
+            os: macos-13
+            target: x86_64-apple-darwin
+            bin: mojivet
+          - label: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: mojivet.exe
+    env:
+      TAG: ${{ github.ref_name }}
+      LABEL: ${{ matrix.label }}
+      TARGET: ${{ matrix.target }}
+      BIN: ${{ matrix.bin }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate tag matches Cargo.toml version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "(.*)"/\1/')"
+          echo "tag=$TAG cargo_version=$version"
+          test "$TAG" = "v$version"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Test
+        shell: bash
+        run: cargo test --locked --target "$TARGET"
+      - name: Build release
+        shell: bash
+        run: cargo build --release --locked --target "$TARGET"
+      - name: Smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="target/$TARGET/release/$BIN"
+          test "$("$bin" --version)" = "mojivet ${TAG#v}"
+          "$bin" check examples/clean.csv
+          set +e
+          "$bin" check examples/gbk.csv --json > report.json
+          code=$?
+          set -e
+          cat report.json
+          test "$code" -eq 1
+          ! grep -q '110101199003071234' report.json
+      - name: Stage package
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="mojivet-$TAG-$LABEL"
+          mkdir -p dist "$stage"
+          cp "target/$TARGET/release/$BIN" "$stage/"
+          cp LICENSE README.md README.zh-CN.md "$stage/"
+          ls -la "$stage"
+      - name: Archive (tar.gz)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -czf "dist/mojivet-$TAG-$LABEL.tar.gz" "mojivet-$TAG-$LABEL"
+          tar -tzf "dist/mojivet-$TAG-$LABEL.tar.gz"
+      - name: Archive (zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Compress-Archive -Path "mojivet-$env:TAG-$env:LABEL" -DestinationPath "dist/mojivet-$env:TAG-$env:LABEL.zip" -Force
+          Get-ChildItem dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: publish release assets
+    needs: build
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Assemble, checksum, upload and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la dist
+          archives=(
+            "mojivet-$TAG-linux-x86_64.tar.gz"
+            "mojivet-$TAG-linux-arm64.tar.gz"
+            "mojivet-$TAG-macos-arm64.tar.gz"
+            "mojivet-$TAG-macos-x86_64.tar.gz"
+            "mojivet-$TAG-windows-x86_64.zip"
+          )
+          for archive in "${archives[@]}"; do
+            test -s "dist/$archive"
+          done
+          cp demo/index.html dist/mojivet-demo.html
+          test -s dist/mojivet-demo.html
+
+          # SHA256SUMS.txt covers every downloadable asset except itself.
+          (
+            cd dist
+            sha256sum "${archives[@]}" mojivet-demo.html > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+
+          cat > release-notes.md <<EOF
+          中文 CSV 乱码修复 + 长数字防损坏 + 公式注入审计：编码检测（UTF-8/BOM/GB18030/Big5 启发式）、长数字与前导零保护、公式注入与日期形状审计，JSON + 退出码 + MCP stdio。报告只给行列号与类型，长数字打码。
+
+          ## Downloads
+
+          | Platform | Asset |
+          | --- | --- |
+          | Linux x86_64 | \`mojivet-$TAG-linux-x86_64.tar.gz\` |
+          | Linux arm64 | \`mojivet-$TAG-linux-arm64.tar.gz\` |
+          | macOS arm64 (Apple Silicon) | \`mojivet-$TAG-macos-arm64.tar.gz\` |
+          | macOS x86_64 (Intel) | \`mojivet-$TAG-macos-x86_64.tar.gz\` |
+          | Windows x86_64 | \`mojivet-$TAG-windows-x86_64.zip\` (contains \`mojivet.exe\`) |
+          | Offline demo page | \`mojivet-demo.html\` |
+          | Checksums | \`SHA256SUMS.txt\` (covers all assets above) |
+
+          Each archive contains the \`mojivet\` binary (\`mojivet.exe\` on Windows), the MIT \`LICENSE\` and both READMEs. Every platform build ran the tests plus a smoke check (clean example exits 0, GBK example exits 1, no full ID number in the report) on a native runner before packaging.
+
+          Verify downloads with \`sha256sum -c SHA256SUMS.txt\` (macOS: \`shasum -a 256 -c SHA256SUMS.txt\`).
+
+          Binaries are not code-signed: macOS may quarantine the download (clear it with \`xattr -d com.apple.quarantine ./mojivet\` if Gatekeeper blocks it) and Windows SmartScreen may warn on first run.
+
+          Already-damaged values (scientific notation, baked-in mojibake) cannot be recovered; mojivet reports them instead of inventing digits.
+          EOF
+          cat release-notes.md
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+              dist/*.tar.gz dist/*.zip dist/mojivet-demo.html dist/SHA256SUMS.txt
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "mojivet $TAG — 中文 CSV 乱码/长数字/公式注入检查与修复" \
+              --notes-file release-notes.md
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "mojivet $TAG — 中文 CSV 乱码/长数字/公式注入检查与修复" \
+              --notes-file release-notes.md \
+              dist/*.tar.gz dist/*.zip dist/mojivet-demo.html dist/SHA256SUMS.txt
+          fi
+
+          # Verify what GitHub actually serves matches the checksums.
+          rm -rf verify && mkdir verify
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir verify --clobber
+          (
+            cd verify
+            ls -la
+            sha256sum -c SHA256SUMS.txt
+            ls | grep -vx 'SHA256SUMS.txt' | sort > /tmp/actual-assets.txt
+            awk '{print $2}' SHA256SUMS.txt | sort > /tmp/listed-assets.txt
+            diff /tmp/listed-assets.txt /tmp/actual-assets.txt
+            echo "All release assets verified against SHA256SUMS.txt"
+          )
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY"

@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mojivet — 中文 CSV 乱码 / 长数字 / 公式注入检查（本地演示）</title>
+<style>
+  body { font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         margin: 0; background: #f6f7f9; color: #1c2333; }
+  main { max-width: 880px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 26px; margin: 8px 0 4px; }
+  .sub { color: #5a6478; margin: 0 0 20px; line-height: 1.6; }
+  .card { background: #fff; border: 1px solid #e2e6ee; border-radius: 12px;
+          padding: 16px; margin-bottom: 16px; }
+  textarea { width: 100%; min-height: 150px; box-sizing: border-box; padding: 10px;
+             border: 1px solid #ccd3e0; border-radius: 8px; font-family: ui-monospace, monospace;
+             font-size: 13px; }
+  button { background: #2456c8; color: #fff; border: 0; border-radius: 8px;
+           padding: 9px 18px; font-size: 14px; cursor: pointer; margin-right: 8px; }
+  button.secondary { background: #eef1f7; color: #1c2333; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #edf0f5; }
+  .warn { color: #9a6200; } .high { color: #b3261e; font-weight: 600; } .info { color: #5a6478; }
+  .ok { color: #137333; font-weight: 600; }
+  code { background: #eef1f7; padding: 1px 5px; border-radius: 4px; }
+  .note { color: #5a6478; font-size: 13px; line-height: 1.7; }
+</style>
+</head>
+<body>
+<main>
+  <h1>mojivet 本地演示</h1>
+  <p class="sub">中文 CSV 先过一遍，再交给 Excel：查乱码风险、长数字损坏（身份证/银行卡被截位）、
+  前导零丢失、公式注入、日期形状误转。<strong>全部在浏览器本地运行，不上传、不联网。</strong>
+  这是简化版演示，完整检测（含 GBK/Big5 启发式区分、MCP、退出码）以 CLI 为准：
+  <code>mojivet check 文件.csv --json</code></p>
+
+  <div class="card">
+    <div class="row" style="margin:0 0 12px">
+      <input type="file" id="file" accept=".csv,.tsv,.txt">
+      <button class="secondary" id="sample">填入示例数据</button>
+    </div>
+    <textarea id="input" placeholder="或把 CSV 内容粘贴到这里……"></textarea>
+    <div class="row">
+      <button id="check">检查</button>
+      <button id="fix" disabled>修复并下载（UTF-8 BOM）</button>
+      <span id="meta" class="note"></span>
+    </div>
+  </div>
+
+  <div class="card" id="resultCard" hidden>
+    <div id="summary"></div>
+    <table id="findings" hidden>
+      <thead><tr><th>级别</th><th>类型</th><th>位置</th><th>打码预览</th><th>说明</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <p class="note">说明：报告只显示打码预览，不回显完整长数字。已变成科学计数（如 <code>6.22E+18</code>）
+  或已烘进文本的乱码（锟斤拷）精度已丢，修复也找不回来——演示和 CLI 都会如实标为不可修复，不会编造数字。
+  修复规则：长数字/前导零/日期形状用 <code>="..."</code> 文本保护，公式注入加 <code>'</code> 前缀，输出 UTF-8 BOM。</p>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let lastRecords = null, lastDelimiter = ",";
+
+$("sample").onclick = () => {
+  $("input").value =
+    "姓名,手机号,身份证号,工号,备注,基因\n" +
+    "小明,13800138000,110101199003071234,00123,=SUM(A1:A9),SEPT2\n" +
+    "小红,8613912345678,110101199505124567,00456,@SUM(A1:A9),1/2\n" +
+    "小刚,13700001111,6.220202E+18,00789,-42,2-Mar\n";
+};
+
+$("file").onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const buf = new Uint8Array(await f.arrayBuffer());
+  $("input").value = decodeBytes(buf).text;
+  $("meta").textContent = "文件编码猜测：" + decodeBytes(buf).label + "（演示简化判断，CLI 更完整）";
+};
+
+// 简化编码判断：BOM -> UTF-8；合法 UTF-8 -> UTF-8；否则试 GBK 解码。
+function decodeBytes(buf) {
+  if (buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF)
+    return { text: new TextDecoder("utf-8").decode(buf.slice(3)), label: "UTF-8 BOM" };
+  try {
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(buf), label: "UTF-8（无 BOM，Excel 可能猜错）" };
+  } catch (_) {
+    try { return { text: new TextDecoder("gbk").decode(buf), label: "GBK 家族（启发式）" }; }
+    catch (_) { return { text: new TextDecoder("utf-8").decode(buf), label: "未知" }; }
+  }
+}
+
+function detectDelimiter(text) {
+  let best = ",", bestScore = 0;
+  for (const cand of [",", "\t", ";", "|"]) {
+    let score = 0;
+    for (const line of text.split(/\r?\n/).slice(0, 20))
+      score += line.split(cand).length - 1;
+    if (score > bestScore) { bestScore = score; best = cand; }
+  }
+  return best;
+}
+
+function parseCsv(text, delim) {
+  const records = []; let record = [], field = "", inQ = false, started = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQ = false; }
+      else field += c;
+    } else if (c === '"' && !started) { inQ = true; started = true; }
+    else if (c === delim) { record.push(field); field = ""; started = false; }
+    else if (c === "\r" || c === "\n") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      record.push(field); field = ""; started = false;
+      records.push(record); record = [];
+    } else { field += c; started = true; }
+  }
+  if (started || record.length || field) { record.push(field); records.push(record); }
+  while (records.length > 1 && records[records.length - 1].length === 1 &&
+         records[records.length - 1][0] === "") records.pop();
+  return records;
+}
+
+const mask = s => s.length > 7 ? s.slice(0, 3) + "***" + s.slice(-2) : (s[0] || "") + "***";
+const isPlainNumber = s => /^[+-]?\d+(\.\d+)?$/.test(s);
+const isProtected = s => s.trim().startsWith("'") || /^=".*"$/.test(s.trim());
+
+function checkCell(cell) {
+  const t = cell.trim();
+  if (!t || isProtected(cell)) return null;
+  const lead = cell.replace(/^[ \t\r]+/, "");
+  if (/^=.+/.test(lead) || /^@[A-Za-z0-9_]/.test(lead) ||
+      (/^[+-]/.test(lead) && !isPlainNumber(lead) && /^[+-][A-Za-z0-9($.]/.test(lead)))
+    return ["formula-injection", "high", "以 = + - @ 开头，Excel 可能当公式执行"];
+  if (/^\d+(\.\d+)?[eE][+-]?\d+$/.test(t))
+    return ["scientific-notation-damaged", "high", "科学计数，尾数精度大概率已丢，不可恢复"];
+  if (/^\d{12,}$/.test(t))
+    return ["long-number", "warn", "12 位以上长数字，Excel 只保留 15 位有效数字"];
+  if (/^0\d+$/.test(t) || /^0\d+\.\d+$/.test(t))
+    return ["leading-zero", "warn", "前导零会被 Excel 丢掉"];
+  if (/^\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?$/.test(t) ||
+      /^\d{1,2}-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/i.test(t) ||
+      /^(SEPT?|MARCH|DEC|OCT|NOV|FEB|JAN|APR|JUN|JUL|AUG)\d{1,2}$/i.test(t) ||
+      /^\d{1,2}月\d{1,2}日$/.test(t))
+    return ["date-shape", "warn", "日期形状文本，Excel 可能静默转成日期"];
+  return null;
+}
+
+$("check").onclick = () => {
+  const text = $("input").value;
+  lastDelimiter = detectDelimiter(text);
+  lastRecords = parseCsv(text.replace(/^\uFEFF/, ""), lastDelimiter);
+  const findings = [];
+  if (/锟斤拷|�/.test(text))
+    findings.push(["mojibake-suspected", "high", "全文件", "***", "文本里已有乱码迹象，转码也修不回来"]);
+  lastRecords.forEach((rec, i) => rec.forEach((cell, j) => {
+    const hit = checkCell(cell);
+    if (hit) findings.push([hit[0], hit[1], "第" + (i + 1) + "行第" + (j + 1) + "列", mask(cell.trim()), hit[2]]);
+  }));
+  $("resultCard").hidden = false;
+  const cols = Math.max(0, ...lastRecords.map(r => r.length));
+  $("summary").innerHTML = findings.length
+    ? "<p>共 " + lastRecords.length + " 行 × " + cols + " 列，发现 <strong>" + findings.length +
+      "</strong> 处风险（分隔符：" + JSON.stringify(lastDelimiter) + "）。</p>"
+    : "<p class='ok'>共 " + lastRecords.length + " 行 × " + cols + " 列，未发现风险。</p>";
+  const table = $("findings"), tbody = table.querySelector("tbody");
+  tbody.innerHTML = "";
+  table.hidden = !findings.length;
+  for (const [kind, sev, place, masked, msg] of findings) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = "<td class='" + sev + "'>" + sev + "</td><td><code>" + kind +
+      "</code></td><td>" + place + "</td><td>" + masked + "</td><td>" + msg + "</td>";
+    tbody.appendChild(tr);
+  }
+  $("fix").disabled = !lastRecords.length;
+};
+
+$("fix").onclick = () => {
+  if (!lastRecords) return;
+  const esc = f => /[",\n\r]/.test(f) ? '"' + f.replace(/"/g, '""') + '"' : f;
+  const lines = lastRecords.map(rec => rec.map(cell => {
+    const hit = checkCell(cell);
+    if (!hit) return esc(cell);
+    if (hit[0] === "formula-injection") return esc("'" + cell);
+    if (hit[0] === "scientific-notation-damaged") return esc(cell); // 不可修复，原样保留
+    return esc('="' + cell.trim().replace(/"/g, '""') + '"');
+  }).join(","));
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "mojivet-fixed.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+</script>
+</body>
+</html>

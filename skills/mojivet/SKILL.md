@@ -1,0 +1,73 @@
+---
+name: mojivet
+description: >-
+  Check and fix Chinese CSV files before they are opened in Excel or sent
+  to someone: encoding/mojibake risk (UTF-8, BOM, GBK/GB18030, Big5),
+  long numbers that Excel truncates (ID cards, bank cards, leading
+  zeros, scientific-notation damage), formula-injection cells
+  (= + - @), and date-shaped text Excel silently converts. Use when the
+  user has a .csv that shows mojibake, lost digits, or will be opened in
+  Excel / WPS, or asks to audit a CSV before sending or importing it.
+  Runs the mojivet CLI (or its MCP check_csv tool), interprets the JSON
+  report and exit codes, and never echoes full long numbers.
+---
+
+# mojivet — Chinese CSV check & fix
+
+`mojivet` is a small Rust CLI that inspects a CSV for the three classic
+Chinese-CSV accidents — mojibake, long-number damage, formula
+injection — and can write a repaired copy. Reports carry row, column,
+type and a masked preview only; a full ID/bank-card number is never
+echoed. `check` is read-only and makes no network requests.
+
+## When to use
+
+- A CSV shows mojibake （乱码 / 锟斤拷） in Excel, WPS, or another tool.
+- ID numbers, bank cards, or codes with leading zeros must survive
+  being opened in Excel.
+- A CSV from an untrusted source will be opened in a spreadsheet
+  (formula injection audit).
+- Before sending/importing a CSV where encoding matters.
+
+Do not use it as an antivirus, to recover digits already lost to
+scientific notation (impossible — say so), or for `.xlsx` files.
+
+## Commands
+
+```sh
+mojivet check <file|-> [--json]            # inspect; - reads stdin
+mojivet fix <file|-> --out <file> [--json] # write repaired copy
+mojivet mcp                                # MCP stdio, tool check_csv
+```
+
+Prefer `--json`. Exit codes: `0` clean (or fix written, nothing
+unfixable), `1` risks found (or fix written but unfixable items
+remain), `2` usage/I/O error.
+
+MCP: `check_csv` takes exactly one of `path`, `content` (UTF-8 text),
+`content_base64` (raw bytes — required for GBK/Big5 files) and returns
+the same JSON report as `check --json`.
+
+## Interpreting the report
+
+- `encoding` + `encoding_confidence`: GB18030 (GBK family) vs Big5 is
+  heuristic. On `low` confidence, warn the user the label may be wrong
+  before transcoding.
+- `long-number` / `leading-zero` / `date-shape-*`: `fix` protects
+  these as `="..."` text. An 11-digit phone number is not flagged
+  (fits Excel's 15 significant digits); 13 digits with country code is.
+- `formula-injection`: `fix` prefixes `'`. Plain signed numbers
+  (`-42`) are not flagged.
+- `scientific-notation-damaged` / `mojibake-suspected`: already
+  damaged. `fix` lists them under `unfixable` and passes them through;
+  tell the user the lost digits/text cannot be recovered from this
+  file — they need the original source.
+- Findings give `row`/`col` (1-based) and `masked` previews. Do not
+  try to reconstruct or repeat full sensitive values.
+
+## Fixing
+
+`fix` writes UTF-8 BOM + comma + CRLF, never overwrites the input
+(`--out` equal to input exits 2), and reports each changed cell. After
+fixing, re-run `check` on the output to confirm it is clean (exit 0),
+unless `unfixable` items remain (fix exits 1 then).

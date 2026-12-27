@@ -1,0 +1,33 @@
+[package]
+name = "mojivet"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+description = "Fix Chinese CSV mojibake before Excel eats it: encoding check, long-number protection, formula-injection audit. Rust CLI + MCP stdio + JSON + exit codes for AI agents."
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/xiaoyuzhou21/mojivet"
+keywords = ["csv", "excel", "encoding", "gbk", "cli"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "mojivet"
+path = "src/main.rs"
+
+[lib]
+name = "mojivet"
+path = "src/lib.rs"
+
+# The single dependency: encoding_rs provides the WHATWG GB18030 / Big5
+# decoders (GBK-family and Big5 tables are far too large to hand-roll
+# correctly). Everything else -- CSV parsing, JSON, MCP, CLI -- is
+# hand-written on top of std only.
+[dependencies]
+encoding_rs = "0.8.35"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
