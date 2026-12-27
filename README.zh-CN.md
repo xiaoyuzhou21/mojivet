@@ -1,4 +1,4 @@
-简体中文 | [English](README.md)
+**🌐 语言 / Language：简体中文 · [English](README.md)** · CLI 英文界面：`mojivet --lang en --help`（默认跟随 locale）
 
 # mojivet
 
@@ -23,12 +23,13 @@ git clone https://github.com/xiaoyuzhou21/mojivet && cd mojivet && cargo build -
 3. **公式注入**：`=SUM(...)`、`+2+2`、`@SUM(...)` 这类单元格在 Excel 里会被当公式执行（CSV injection）。
 
 ```console
-$ mojivet check examples/gbk.csv
-文件 file: examples/gbk.csv
-编码 encoding: gb18030 (confidence: low)  分隔符 delimiter: ','  行列 rows×cols: 4×4
-[warn] non-utf8-encoding 全文件: detected gb18030 (low confidence, heuristic): ...
-[warn] long-number 第2行第3列 [110***34]: 12+ digit number: ...
-结果 verdict: risks-found
+$ mojivet check examples/gbk.csv --lang zh
+文件：examples/gbk.csv
+编码：gb18030（置信度：低）  分隔符：逗号（','）  行×列：4×4
+[警告] non-utf8-encoding 全文件: 检测为 gb18030（置信度低，启发式判断）：按 UTF-8 打开的工具会看到乱码
+[警告] long-number 第2行第3列 [110***34]: 12 位以上长数字：Excel 只保留 15 位有效数字，还可能显示成科学计数
+...
+结果：发现风险（修复建议：跑 mojivet fix）
 
 $ mojivet fix examples/gbk.csv --out gbk-fixed.csv --json
 {"tool":"mojivet",...,"encoding_from":"gb18030","encoding_to":"utf-8-bom",...,
@@ -61,10 +62,10 @@ irm https://raw.githubusercontent.com/xiaoyuzhou21/mojivet/main/install.ps1 | ie
 ## 命令
 
 ```sh
-mojivet check <file|-> [--json]          # 检测；- 表示 stdin
-mojivet fix <file|-> --out <file|-> [--json]
-mojivet mcp                              # MCP stdio server，工具 check_csv
-mojivet --help | --version
+mojivet check <file|-> [--json] [--lang zh|en]   # 体检；- 表示 stdin
+mojivet fix <file|-> --out <file|-> [--json] [--lang zh|en]
+mojivet mcp [--lang zh|en]                       # MCP stdio 服务，工具 check_csv
+mojivet --help | --version [--lang zh|en]
 ```
 
 `fix` 输出 UTF-8 BOM + 逗号分隔 + CRLF 的 CSV（Excel 打开不乱码），并且：
@@ -75,6 +76,14 @@ mojivet --help | --version
 - **不原地覆盖源文件**：`--out` 与输入相同会直接报错（退出码 2）；
 - **空文件/列数不一致（ragged）直接拒写**：退出码 2，`--out` 不创建也不覆盖，JSON 报告 `"written":false` 并列出 `blocked`——不产出误导文件、不假成功；
 - 已经丢掉的精度修不回来：科学计数（如 `6.220202E+18`）和已烘进文本的乱码只会如实列入 `unfixable`，绝不编造数字。
+
+## 语言
+
+界面中英双语：`--lang zh|en` 显式优先（可放在任意位置，含 `--help`
+与报错）；未指定时跟随系统 locale（`LC_ALL > LC_MESSAGES > LANG`，
+首个非空值含 `zh` 为中文，否则英文）。`--help`、人类报告、错误信息
+与 MCP 工具说明都随语言切换；JSON 字段名与 `message` 值始终为英文
+不变，方便机读。演示页中文默认，可切换 English。
 
 ## 检查项目
 
@@ -129,7 +138,7 @@ mojivet mcp   # stdio JSON-RPC，提供工具 check_csv
 ## 示例与演示
 
 - [`examples/`](examples/)：干净、GBK、长数字、公式注入、日期形状、已损坏各一份，GBK 样例附生成脚本。
-- [`demo/index.html`](demo/index.html)：单文件中文演示页，浏览器本地运行（简化版检查，结论以 CLI 为准），无网络请求。
+- [`demo/index.html`](demo/index.html)：单文件演示页（中文默认、可切换 English），浏览器本地运行（简化版检查，结论以 CLI 为准），无网络请求。
 
 ## 同系列项目
 

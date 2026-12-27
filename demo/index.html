@@ -30,8 +30,11 @@
 </head>
 <body>
 <main>
-  <h1>mojivet 本地演示</h1>
-  <p class="sub">中文 CSV 先过一遍，再交给 Excel：查乱码风险、长数字损坏（身份证/银行卡被截位）、
+  <div class="row" style="margin:0 0 4px;justify-content:flex-end">
+    <button class="secondary" id="langToggle" type="button">English</button>
+  </div>
+  <h1 id="title">mojivet 本地演示</h1>
+  <p class="sub" id="sub">中文 CSV 先过一遍，再交给 Excel：查乱码风险、长数字损坏（身份证/银行卡被截位）、
   前导零丢失、公式注入、日期形状误转。<strong>全部在浏览器本地运行，不上传、不联网。</strong>
   这是简化版演示，完整检测（含 GBK/Big5 启发式区分、MCP、退出码）以 CLI 为准：
   <code>mojivet check 文件.csv --json</code></p>
@@ -52,12 +55,12 @@
   <div class="card" id="resultCard" hidden>
     <div id="summary"></div>
     <table id="findings" hidden>
-      <thead><tr><th>级别</th><th>类型</th><th>位置</th><th>打码预览</th><th>说明</th></tr></thead>
+      <thead><tr><th id="thSev">级别</th><th id="thKind">类型</th><th id="thPlace">位置</th><th id="thMasked">打码预览</th><th id="thMsg">说明</th></tr></thead>
       <tbody></tbody>
     </table>
   </div>
 
-  <p class="note">说明：报告只显示打码预览，不回显完整长数字。已变成科学计数（如 <code>6.22E+18</code>）
+  <p class="note" id="note">说明：报告只显示打码预览，不回显完整长数字。已变成科学计数（如 <code>6.22E+18</code>）
   或已烘进文本的乱码（锟斤拷）精度已丢，修复也找不回来——演示和 CLI 都会如实标为不可修复，不会编造数字。
   修复规则：长数字/前导零/日期形状用 <code>="..."</code> 文本保护，公式注入加 <code>'</code> 前缀，输出 UTF-8 BOM。</p>
 </main>
@@ -66,6 +69,112 @@
 "use strict";
 const $ = id => document.getElementById(id);
 let lastRecords = null, lastDelimiter = ",";
+// 界面语言：中文默认，按钮切换 English。检查逻辑与 CLI 同术语。
+let lang = "zh";
+const STR = {
+  zh: {
+    toggle: "English",
+    docTitle: "mojivet — 中文 CSV 乱码 / 长数字 / 公式注入检查（本地演示）",
+    title: "mojivet 本地演示",
+    sub: "中文 CSV 先过一遍，再交给 Excel：查乱码风险、长数字损坏（身份证/银行卡被截位）、" +
+      "前导零丢失、公式注入、日期形状误转。<strong>全部在浏览器本地运行，不上传、不联网。</strong>" +
+      "这是简化版演示，完整检测（含 GBK/Big5 启发式区分、MCP、退出码）以 CLI 为准：" +
+      "<code>mojivet check 文件.csv --json</code>",
+    sample: "填入示例数据",
+    placeholder: "或把 CSV 内容粘贴到这里……",
+    check: "检查",
+    fix: "修复并下载（UTF-8 BOM）",
+    th: ["级别", "类型", "位置", "打码预览", "说明"],
+    sev: { info: "提示", warn: "警告", high: "严重" },
+    note: "说明：报告只显示打码预览，不回显完整长数字。已变成科学计数（如 <code>6.22E+18</code>）" +
+      "或已烘进文本的乱码（锟斤拷）精度已丢，修复也找不回来——演示和 CLI 都会如实标为不可修复，不会编造数字。" +
+      "修复规则：长数字/前导零/日期形状用 <code>=\"...\"</code> 文本保护，公式注入加 <code>'</code> 前缀，输出 UTF-8 BOM。",
+    metaPrefix: "文件编码猜测：",
+    metaSuffix: "（演示简化判断，CLI 更完整）",
+    enc: { bom: "UTF-8 BOM", utf8: "UTF-8（无 BOM，Excel 可能猜错）", gbk: "GBK 家族（启发式）", unknown: "未知" },
+    wholeFile: "全文件",
+    place: (r, c) => c ? "第" + r + "行第" + c + "列" : "第" + r + "行",
+    summaryRisk: (rows, cols, n, delim) =>
+      "<p>共 " + rows + " 行 × " + cols + " 列，发现 <strong>" + n +
+      "</strong> 处风险（分隔符：" + JSON.stringify(delim) + "）。</p>",
+    summaryClean: (rows, cols) =>
+      "<p class='ok'>共 " + rows + " 行 × " + cols + " 列，未发现风险，通过。</p>",
+    summaryBlocked: "<p>空文件或列数不一致：已禁用修复，不会产出误导文件。</p>",
+    msg: {
+      formula: "以 = + - @ 开头，Excel 可能当公式执行",
+      sci: "大指数科学计数，尾数精度大概率已丢，不可恢复",
+      long: "12 位以上长数字（含带国家码手机号、长小数），Excel 只保留 15 位有效数字",
+      zero: "前导零会被 Excel 丢掉",
+      date: "日期形状文本，Excel 可能静默转成日期",
+      empty: "空文件：没有可修复的内容",
+      ragged: (n, m) => "列数 " + n + " 与表头 " + m + " 不一致，拒绝修复以免产出误导文件",
+      mojibake: "文本里已有乱码迹象，转码也修不回来",
+    },
+  },
+  en: {
+    toggle: "中文",
+    docTitle: "mojivet — Chinese CSV mojibake / long-number / formula-injection check (local demo)",
+    title: "mojivet local demo",
+    sub: "Vet a Chinese CSV before Excel gets to it: mojibake risk, long-number damage " +
+      "(ID / bank-card numbers truncated), lost leading zeros, formula injection, date-shape " +
+      "conversion. <strong>Everything runs locally in your browser — no upload, no network.</strong> " +
+      "This is a simplified demo; the CLI is authoritative for the full checks (GBK/Big5 " +
+      "heuristic, MCP, exit codes): <code>mojivet check file.csv --json</code>",
+    sample: "Load sample data",
+    placeholder: "…or paste CSV content here",
+    check: "Check",
+    fix: "Fix & download (UTF-8 BOM)",
+    th: ["Severity", "Kind", "Location", "Masked preview", "Message"],
+    sev: { info: "info", warn: "warning", high: "high" },
+    note: "Note: the report shows masked previews only, never full long numbers. Values already " +
+      "turned into scientific notation (e.g. <code>6.22E+18</code>) or baked-in mojibake have lost " +
+      "precision for good — the demo and the CLI both mark them unfixable instead of inventing digits. " +
+      "Fix rules: long numbers / leading zeros / date shapes get <code>=\"...\"</code> text protection, " +
+      "formula injection gets a <code>'</code> prefix, output is UTF-8 BOM.",
+    metaPrefix: "Guessed file encoding: ",
+    metaSuffix: " (simplified demo guess; the CLI is more thorough)",
+    enc: { bom: "UTF-8 BOM", utf8: "UTF-8 (no BOM, Excel may guess wrong)", gbk: "GBK family (heuristic)", unknown: "unknown" },
+    wholeFile: "whole file",
+    place: (r, c) => c ? "row " + r + ", col " + c : "row " + r,
+    summaryRisk: (rows, cols, n, delim) =>
+      "<p>" + rows + " rows × " + cols + " cols, <strong>" + n +
+      "</strong> risk(s) found (delimiter: " + JSON.stringify(delim) + ").</p>",
+    summaryClean: (rows, cols) =>
+      "<p class='ok'>" + rows + " rows × " + cols + " cols, no risks found — clean.</p>",
+    summaryBlocked: "<p>Empty file or ragged rows: fix is disabled so no misleading file is produced.</p>",
+    msg: {
+      formula: "Starts with = + - @; Excel may run it as a formula",
+      sci: "Large-exponent scientific notation; trailing digits are probably lost, unrecoverable",
+      long: "12+ digit number (incl. country-code phones and long decimals); Excel keeps only 15 significant digits",
+      zero: "Leading zero will be dropped by Excel",
+      date: "Date-shaped text; Excel may silently convert it to a date",
+      empty: "Empty file: nothing to fix",
+      ragged: (n, m) => "Row has " + n + " fields, header has " + m + "; refusing to fix rather than produce a misleading file",
+      mojibake: "Mojibake signs already in the text; transcoding will not repair it",
+    },
+  },
+};
+const T = () => STR[lang];
+let lastResult = null, lastEncKey = null;
+
+function applyLang() {
+  const t = T();
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  document.title = t.docTitle;
+  $("langToggle").textContent = t.toggle;
+  $("title").textContent = t.title;
+  $("sub").innerHTML = t.sub;
+  $("sample").textContent = t.sample;
+  $("input").placeholder = t.placeholder;
+  $("check").textContent = t.check;
+  $("fix").textContent = t.fix;
+  ["thSev", "thKind", "thPlace", "thMasked", "thMsg"].forEach((id, i) => $(id).textContent = t.th[i]);
+  $("note").innerHTML = t.note;
+  if (lastEncKey) $("meta").textContent = t.metaPrefix + t.enc[lastEncKey] + t.metaSuffix;
+  if (lastResult) renderResult();
+}
+$("langToggle").onclick = () => { lang = lang === "zh" ? "en" : "zh"; applyLang(); };
+
 
 $("sample").onclick = () => {
   $("input").value =
@@ -79,19 +188,21 @@ $("file").onchange = async e => {
   const f = e.target.files[0];
   if (!f) return;
   const buf = new Uint8Array(await f.arrayBuffer());
-  $("input").value = decodeBytes(buf).text;
-  $("meta").textContent = "文件编码猜测：" + decodeBytes(buf).label + "（演示简化判断，CLI 更完整）";
+  const decoded = decodeBytes(buf);
+  $("input").value = decoded.text;
+  lastEncKey = decoded.key;
+  $("meta").textContent = T().metaPrefix + T().enc[lastEncKey] + T().metaSuffix;
 };
 
 // 简化编码判断：BOM -> UTF-8；合法 UTF-8 -> UTF-8；否则试 GBK 解码。
 function decodeBytes(buf) {
   if (buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF)
-    return { text: new TextDecoder("utf-8").decode(buf.slice(3)), label: "UTF-8 BOM" };
+    return { text: new TextDecoder("utf-8").decode(buf.slice(3)), key: "bom" };
   try {
-    return { text: new TextDecoder("utf-8", { fatal: true }).decode(buf), label: "UTF-8（无 BOM，Excel 可能猜错）" };
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(buf), key: "utf8" };
   } catch (_) {
-    try { return { text: new TextDecoder("gbk").decode(buf), label: "GBK 家族（启发式）" }; }
-    catch (_) { return { text: new TextDecoder("utf-8").decode(buf), label: "未知" }; }
+    try { return { text: new TextDecoder("gbk").decode(buf), key: "gbk" }; }
+    catch (_) { return { text: new TextDecoder("utf-8").decode(buf), key: "unknown" }; }
   }
 }
 
@@ -142,19 +253,19 @@ function checkCell(cell) {
     ? lead.replace(/\D/g, "").length : 0;
   if (/^=.+/.test(lead) || /^@[A-Za-z0-9_("]/.test(lead) ||
       (phoneDigits < 7 && /^[+-]/.test(lead) && !isPlainNumber(lead) && /^[+-][A-Za-z0-9($".]/.test(lead)))
-    return ["formula-injection", "high", "以 = + - @ 开头，Excel 可能当公式执行"];
+    return ["formula-injection", "high", "formula"];
   const sci = t.match(/^\d+(\.\d+)?[eE]([+-]?\d+)$/);
   if (sci && parseInt(sci[2], 10) >= 11)
-    return ["scientific-notation-damaged", "high", "大指数科学计数，尾数精度大概率已丢，不可恢复"];
+    return ["scientific-notation-damaged", "high", "sci"];
   if (/^\d{12,}$/.test(t) || phoneDigits >= 12 || /^\d{12,}\.\d+$/.test(t))
-    return ["long-number", "warn", "12 位以上长数字（含带国家码手机号、长小数），Excel 只保留 15 位有效数字"];
+    return ["long-number", "warn", "long"];
   if (/^0\d+$/.test(t) || /^0\d+\.\d+$/.test(t))
-    return ["leading-zero", "warn", "前导零会被 Excel 丢掉"];
+    return ["leading-zero", "warn", "zero"];
   if (/^\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?$/.test(t) ||
       /^\d{1,2}-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/i.test(t) ||
       /^(SEPT?|MARCH|DEC|OCT|NOV|FEB|JAN|APR|JUN|JUL|AUG)\d{1,2}$/i.test(t) ||
       /^\d{1,2}月\d{1,2}日$/.test(t))
-    return ["date-shape", "warn", "日期形状文本，Excel 可能静默转成日期"];
+    return ["date-shape", "warn", "date"];
   return null;
 }
 
@@ -165,7 +276,7 @@ $("check").onclick = () => {
   const findings = [];
   let blocked = false;
   if (!text.trim()) {
-    findings.push(["empty-file", "warn", "全文件", "***", "空文件：没有可修复的内容"]);
+    findings.push({ kind: "empty-file", sev: "warn", row: 0, col: 0, masked: "***", msgKey: "empty" });
     blocked = true;
   }
   if (lastRecords.length) {
@@ -173,36 +284,44 @@ $("check").onclick = () => {
     lastRecords.forEach((rec, i) => {
       const blank = rec.length === 1 && !rec[0].trim();
       if (i > 0 && !blank && rec.length !== expected) {
-        findings.push(["ragged-row", "warn", "第" + (i + 1) + "行", "***",
-          "列数 " + rec.length + " 与表头 " + expected + " 不一致，拒绝修复以免产出误导文件"]);
+        findings.push({ kind: "ragged-row", sev: "warn", row: i + 1, col: 0, masked: "***",
+          msgKey: "ragged", msgArgs: [rec.length, expected] });
         blocked = true;
       }
     });
   }
   if (/锟斤拷|�/.test(text))
-    findings.push(["mojibake-suspected", "high", "全文件", "***", "文本里已有乱码迹象，转码也修不回来"]);
+    findings.push({ kind: "mojibake-suspected", sev: "high", row: 0, col: 0, masked: "***", msgKey: "mojibake" });
   lastRecords.forEach((rec, i) => rec.forEach((cell, j) => {
     const hit = checkCell(cell);
-    if (hit) findings.push([hit[0], hit[1], "第" + (i + 1) + "行第" + (j + 1) + "列", mask(cell.trim()), hit[2]]);
+    if (hit) findings.push({ kind: hit[0], sev: hit[1], row: i + 1, col: j + 1,
+      masked: mask(cell.trim()), msgKey: hit[2] });
   }));
+  lastResult = { findings, blocked, rows: lastRecords.length,
+    cols: Math.max(0, ...lastRecords.map(r => r.length)), delimiter: lastDelimiter };
+  renderResult();
+  $("fix").disabled = !lastRecords.length || blocked;
+};
+
+function renderResult() {
+  const t = T(), r = lastResult;
   $("resultCard").hidden = false;
-  const cols = Math.max(0, ...lastRecords.map(r => r.length));
-  $("summary").innerHTML = findings.length
-    ? "<p>共 " + lastRecords.length + " 行 × " + cols + " 列，发现 <strong>" + findings.length +
-      "</strong> 处风险（分隔符：" + JSON.stringify(lastDelimiter) + "）。</p>"
-    : "<p class='ok'>共 " + lastRecords.length + " 行 × " + cols + " 列，未发现风险。</p>";
+  $("summary").innerHTML = r.findings.length
+    ? t.summaryRisk(r.rows, r.cols, r.findings.length, r.delimiter)
+    : t.summaryClean(r.rows, r.cols);
+  if (r.blocked) $("summary").innerHTML += t.summaryBlocked;
   const table = $("findings"), tbody = table.querySelector("tbody");
   tbody.innerHTML = "";
-  table.hidden = !findings.length;
-  for (const [kind, sev, place, masked, msg] of findings) {
+  table.hidden = !r.findings.length;
+  for (const f of r.findings) {
     const tr = document.createElement("tr");
-    tr.innerHTML = "<td class='" + sev + "'>" + sev + "</td><td><code>" + kind +
-      "</code></td><td>" + place + "</td><td>" + masked + "</td><td>" + msg + "</td>";
+    const place = f.row ? t.place(f.row, f.col) : t.wholeFile;
+    const msg = f.msgArgs ? t.msg[f.msgKey](...f.msgArgs) : t.msg[f.msgKey];
+    tr.innerHTML = "<td class='" + f.sev + "'>" + t.sev[f.sev] + "</td><td><code>" + f.kind +
+      "</code></td><td>" + place + "</td><td>" + f.masked + "</td><td>" + msg + "</td>";
     tbody.appendChild(tr);
   }
-  $("fix").disabled = !lastRecords.length || blocked;
-  if (blocked) $("summary").innerHTML += "<p>空文件或列数不一致：已禁用修复，不会产出误导文件。</p>";
-};
+}
 
 $("fix").onclick = () => {
   if (!lastRecords) return;

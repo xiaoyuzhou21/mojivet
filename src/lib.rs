@@ -7,6 +7,8 @@
 
 use std::fmt::Write as _;
 
+pub mod i18n;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
     pub kind: String,

@@ -5,6 +5,24 @@ All notable changes to mojivet are documented here.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-28
+
+### Added
+
+- 界面中英双语：`--lang zh|en` 显式优先（任意位置，含 `--help` 与
+  报错），未指定时跟随 locale（`LC_ALL > LC_MESSAGES > LANG`，首个
+  非空值含 `zh` 为中文，否则英文）。`--help`、人类报告（文件/编码/
+  警告/严重/通过/修复建议）、`fix` 变更与拒写提示、错误信息、MCP
+  工具说明全覆盖双语；JSON 字段名与 `message` 值保持英文不变，
+  机读稳定。此前中英混排的报告改为单语输出。
+- 演示页中文默认 + English 切换按钮（切换即时重渲染已有报告）；
+  README 语言行醒目、中文示例换真实中文输出；Release 说明与
+  workflow 模板双语中文在前，存量 Release 说明同步改双语；
+  仓库与 Cargo description 双语中文在前。
+- 语言测试：zh help/报告/错误含中文、en 无中文不回归、locale
+  判定与优先级、显式 `--lang` 压过 locale、JSON 键名双语不变、
+  MCP 工具说明随语言。
+
 ## [0.1.1] - 2026-12-28
 
 ### Fixed

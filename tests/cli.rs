@@ -397,6 +397,8 @@ fn cli_fix_empty_and_ragged_exit_2_and_write_nothing() {
                 input.to_str().unwrap(),
                 "--out",
                 out.to_str().unwrap(),
+                "--lang",
+                "zh",
             ],
             None,
         );
@@ -451,4 +453,292 @@ fn cli_fix_empty_and_ragged_exit_2_and_write_nothing() {
     assert!(stdout.contains("formula-injection"), "{stdout}");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn run_bin_env(
+    args: &[&str],
+    stdin_data: Option<&[u8]>,
+    env: &[(&str, Option<&str>)],
+) -> (i32, String, String) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mojivet"));
+    cmd.args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Start from a clean locale so the host environment cannot leak in.
+    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        cmd.env_remove(name);
+    }
+    for (name, value) in env {
+        match value {
+            Some(v) => cmd.env(name, v),
+            None => cmd.env_remove(name),
+        };
+    }
+    let mut child = cmd.spawn().expect("spawn mojivet");
+    if let Some(data) = stdin_data {
+        child.stdin.take().unwrap().write_all(data).unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+fn has_cjk(s: &str) -> bool {
+    s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+}
+
+#[test]
+fn cli_lang_zh_help_report_and_errors() {
+    // --lang anywhere, including before/after --help.
+    for args in [
+        vec!["--lang", "zh", "--help"],
+        vec!["--help", "--lang=zh"],
+        vec!["check", "--help", "--lang", "zh"],
+    ] {
+        let (code, out, _) = run_bin_env(&args, None, &[]);
+        assert_eq!(code, 0, "{args:?}");
+        assert!(out.contains("用法"), "{args:?}: {out}");
+        assert!(out.contains("退出码"), "{args:?}: {out}");
+    }
+    // Chinese human report: labels, severity, place, message, verdict.
+    let csv = "姓名,身份证号,备注\n小明,110101199003071234,=SUM(A1:A9)\n";
+    let (code, out, _) = run_bin_env(&["check", "-", "--lang", "zh"], Some(csv.as_bytes()), &[]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("文件："), "{out}");
+    assert!(out.contains("编码："), "{out}");
+    assert!(out.contains("[警告] long-number 第2行第2列"), "{out}");
+    assert!(out.contains("12 位以上长数字"), "{out}");
+    assert!(out.contains("[严重] formula-injection"), "{out}");
+    assert!(out.contains("结果：发现风险"), "{out}");
+    assert!(!out.contains("110101199003071234"), "masked: {out}");
+
+    // Clean verdict in Chinese.
+    let (code, out, _) = run_bin_env(&["check", "-", "--lang", "zh"], Some(b"a,b\n1,2\n"), &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("通过（未发现风险）"), "{out}");
+
+    // Errors in Chinese.
+    let (code, _, err) = run_bin_env(&["bogus", "--lang", "zh"], None, &[]);
+    assert_eq!(code, 2);
+    assert!(err.contains("未知命令"), "{err}");
+    let (code, _, err) = run_bin_env(
+        &["check", "/nonexistent/nope.csv", "--lang", "zh"],
+        None,
+        &[],
+    );
+    assert_eq!(code, 2);
+    assert!(err.contains("无法读取"), "{err}");
+    let (code, _, err) = run_bin_env(&["fix", "-", "--lang", "zh"], Some(b"a\n1\n"), &[]);
+    assert_eq!(code, 2);
+    assert!(err.contains("不原地覆盖"), "{err}");
+    // Malformed --lang is a usage error, in the locale language.
+    let (code, _, err) = run_bin_env(
+        &["--help", "--lang", "fr"],
+        None,
+        &[("LANG", Some("zh_CN.UTF-8"))],
+    );
+    assert_eq!(code, 2);
+    assert!(err.contains("--lang 只接受 zh 或 en"), "{err}");
+}
+
+#[test]
+fn cli_lang_en_does_not_regress() {
+    let (code, out, _) = run_bin_env(&["--lang", "en", "--help"], None, &[]);
+    assert_eq!(code, 0);
+    assert!(out.contains("USAGE:"), "{out}");
+    assert!(out.contains("EXIT CODES:"), "{out}");
+    assert!(
+        !has_cjk(&out),
+        "English help must not contain Chinese: {out}"
+    );
+
+    let csv = "name,id,note\nx,110101199003071234,=SUM(A1:A9)\n";
+    let (code, out, _) = run_bin_env(&["check", "-", "--lang", "en"], Some(csv.as_bytes()), &[]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("File: <stdin>"), "{out}");
+    assert!(out.contains("[warning] long-number row 2, col 2"), "{out}");
+    assert!(out.contains("Verdict: risks-found"), "{out}");
+    assert!(!has_cjk(&out), "English report: {out}");
+
+    let (code, _, err) = run_bin_env(&["bogus", "--lang", "en"], None, &[]);
+    assert_eq!(code, 2);
+    assert!(err.contains("unknown command"), "{err}");
+    assert!(!has_cjk(&err), "{err}");
+}
+
+#[test]
+fn cli_locale_following_and_precedence() {
+    // No --lang: LANG=zh_* gives Chinese help.
+    let (_, out, _) = run_bin_env(&["--help"], None, &[("LANG", Some("zh_CN.UTF-8"))]);
+    assert!(out.contains("用法"), "{out}");
+    // LC_ALL beats LANG in both directions.
+    let (_, out, _) = run_bin_env(
+        &["--help"],
+        None,
+        &[
+            ("LC_ALL", Some("en_US.UTF-8")),
+            ("LANG", Some("zh_CN.UTF-8")),
+        ],
+    );
+    assert!(out.contains("USAGE:"), "{out}");
+    let (_, out, _) = run_bin_env(
+        &["--help"],
+        None,
+        &[
+            ("LC_ALL", Some("zh_CN.UTF-8")),
+            ("LANG", Some("en_US.UTF-8")),
+        ],
+    );
+    assert!(out.contains("用法"), "{out}");
+    // LC_MESSAGES beats LANG; empty LC_ALL falls through.
+    let (_, out, _) = run_bin_env(
+        &["--help"],
+        None,
+        &[
+            ("LC_ALL", Some("")),
+            ("LC_MESSAGES", Some("en_US.UTF-8")),
+            ("LANG", Some("zh_CN.UTF-8")),
+        ],
+    );
+    assert!(out.contains("USAGE:"), "{out}");
+    // No locale at all: English.
+    let (_, out, _) = run_bin_env(&["--help"], None, &[]);
+    assert!(out.contains("USAGE:"), "{out}");
+    // Explicit --lang beats a Chinese locale.
+    let (_, out, _) = run_bin_env(
+        &["--help", "--lang", "en"],
+        None,
+        &[("LANG", Some("zh_CN.UTF-8"))],
+    );
+    assert!(out.contains("USAGE:"), "{out}");
+    // Locale-driven report language too.
+    let (code, out, _) = run_bin_env(
+        &["check", "-"],
+        Some("a\n00123\n".as_bytes()),
+        &[("LANG", Some("zh_CN.UTF-8"))],
+    );
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("前导零"), "{out}");
+}
+
+#[test]
+fn cli_json_keys_stay_english_in_both_languages() {
+    let csv = "a,b\n110101199003071234,=SUM(A1)\n";
+    for lang in ["zh", "en"] {
+        let (code, out, _) = run_bin_env(
+            &["check", "-", "--json", "--lang", lang],
+            Some(csv.as_bytes()),
+            &[],
+        );
+        assert_eq!(code, 1, "{lang}: {out}");
+        for key in [
+            "\"tool\":\"mojivet\"",
+            "\"file\":",
+            "\"encoding\":",
+            "\"encoding_confidence\":",
+            "\"delimiter\":",
+            "\"rows\":",
+            "\"cols\":",
+            "\"verdict\":\"risks-found\"",
+            "\"findings\":",
+            "\"kind\":\"long-number\"",
+            "\"severity\":\"warn\"",
+            "\"row\":2",
+            "\"col\":1",
+            "\"masked\":",
+            "\"message\":",
+        ] {
+            assert!(out.contains(key), "{lang} missing {key}: {out}");
+        }
+        assert!(!has_cjk(&out), "{lang} JSON stays English: {out}");
+        assert!(json::parse(&out).is_some(), "{lang}: {out}");
+    }
+    // fix --json keys too, including the refused (blocked) shape.
+    let (code, out, _) = run_bin_env(
+        &["fix", "-", "--out", "-", "--json", "--lang", "zh"],
+        Some(b"a,b,c\n1,2\n"),
+        &[],
+    );
+    assert_eq!(code, 2, "{out}");
+    // Blocked report goes to stderr in --out - mode; stdout stays empty.
+    assert!(out.is_empty(), "{out}");
+}
+
+#[test]
+fn cli_fix_human_report_bilingual_and_refusal() {
+    let dir = std::env::temp_dir().join(format!("mojivet-lang-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("in.csv");
+    let out_path = dir.join("out.csv");
+    std::fs::write(&input, "a,b\n00123,=SUM(A1)\n").unwrap();
+
+    let (code, out, _) = run_bin_env(
+        &[
+            "fix",
+            input.to_str().unwrap(),
+            "--out",
+            out_path.to_str().unwrap(),
+            "--lang",
+            "zh",
+        ],
+        None,
+        &[],
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("已写入"), "{out}");
+    assert!(out.contains("文本保护"), "{out}");
+    assert!(out.contains("中和公式注入"), "{out}");
+
+    let (code, out, _) = run_bin_env(
+        &[
+            "fix",
+            input.to_str().unwrap(),
+            "--out",
+            out_path.to_str().unwrap(),
+            "--lang",
+            "en",
+        ],
+        None,
+        &[],
+    );
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Wrote "), "{out}");
+    assert!(!has_cjk(&out), "{out}");
+
+    // Refusal (ragged) in English: exit 2, nothing written.
+    std::fs::write(&input, b"a,b,c\n1,2\n").unwrap();
+    let _ = std::fs::remove_file(&out_path);
+    let (code, stdout, stderr) = run_bin_env(
+        &[
+            "fix",
+            input.to_str().unwrap(),
+            "--out",
+            out_path.to_str().unwrap(),
+            "--lang",
+            "en",
+        ],
+        None,
+        &[],
+    );
+    assert_eq!(code, 2, "stdout={stdout} stderr={stderr}");
+    assert!(stderr.contains("nothing was written"), "{stderr}");
+    assert!(!out_path.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_mcp_tool_description_follows_lang() {
+    let requests = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n";
+    let (code, out, _) = run_bin_env(&["mcp", "--lang", "zh"], Some(requests.as_bytes()), &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("体检 CSV"), "{out}");
+    assert!(json::parse(out.trim()).is_some(), "valid JSON-RPC: {out}");
+    let (code, out, _) = run_bin_env(&["mcp", "--lang", "en"], Some(requests.as_bytes()), &[]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Check a CSV file"), "{out}");
+    assert!(json::parse(out.trim()).is_some(), "valid JSON-RPC: {out}");
 }

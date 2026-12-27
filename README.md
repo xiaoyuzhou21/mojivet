@@ -1,4 +1,4 @@
-[简体中文](README.zh-CN.md) | English
+**🌐 语言 / Language：[简体中文](README.zh-CN.md) · English** · CLI 中文界面：`mojivet --lang zh --help`（默认跟随 locale）
 
 # mojivet
 
@@ -51,10 +51,10 @@ irm https://raw.githubusercontent.com/xiaoyuzhou21/mojivet/main/install.ps1 | ie
 ## Commands
 
 ```sh
-mojivet check <file|-> [--json]          # inspect; - reads stdin
-mojivet fix <file|-> --out <file|-> [--json]
-mojivet mcp                              # MCP stdio server, tool: check_csv
-mojivet --help | --version
+mojivet check <file|-> [--json] [--lang zh|en]   # inspect; - reads stdin
+mojivet fix <file|-> --out <file|-> [--json] [--lang zh|en]
+mojivet mcp [--lang zh|en]                       # MCP stdio server, tool: check_csv
+mojivet --help | --version [--lang zh|en]
 ```
 
 `fix` writes UTF-8 BOM + comma-delimited + CRLF CSV (opens cleanly in Excel), and:
@@ -65,6 +65,16 @@ mojivet --help | --version
 - **never overwrites the input in place** (`--out` equal to the input is an error, exit 2);
 - **refuses empty or ragged input** (rows whose field count differs from the header): exit 2, `--out` is neither created nor overwritten, JSON reports `"written":false` with a `blocked` list — no misleading "fixed" file, no false success;
 - cannot recover precision that is already gone: scientific-notation values and mojibake already baked into the text are listed under `unfixable`, never invented.
+
+## Language
+
+The interface is bilingual: `--lang zh|en` wins wherever it appears
+(including `--help` and errors); without it the locale decides
+(`LC_ALL` > `LC_MESSAGES` > `LANG`, first non-empty value containing
+`zh` means Chinese, otherwise English). Help, the human report and
+errors follow the selected language; JSON field names and `message`
+values always stay English for stable machine consumption. The demo
+page defaults to Chinese with an English toggle.
 
 ## Checks
 
@@ -102,7 +112,7 @@ Exactly one: [`encoding_rs`](https://crates.io/crates/encoding_rs) for the WHATW
 ## Examples and demo
 
 - [`examples/`](examples/) — clean, GBK (with generator script), long-number, formula-injection, date-risk and already-damaged samples.
-- [`demo/index.html`](demo/index.html) — single-file Chinese demo page, runs locally in the browser (simplified checks; the CLI is authoritative), no network requests.
+- [`demo/index.html`](demo/index.html) — single-file demo page (Chinese by default, English toggle), runs locally in the browser (simplified checks; the CLI is authoritative), no network requests.
 
 ## Related projects
 

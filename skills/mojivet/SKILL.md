@@ -35,12 +35,14 @@ scientific notation (impossible — say so), or for `.xlsx` files.
 ## Commands
 
 ```sh
-mojivet check <file|-> [--json]            # inspect; - reads stdin
-mojivet fix <file|-> --out <file> [--json] # write repaired copy
-mojivet mcp                                # MCP stdio, tool check_csv
+mojivet check <file|-> [--json] [--lang zh|en]  # inspect; - reads stdin
+mojivet fix <file|-> --out <file> [--json] [--lang zh|en]
+mojivet mcp [--lang zh|en]                      # MCP stdio, tool check_csv
 ```
 
-Prefer `--json`. Exit codes: `0` clean (or fix written, nothing
+Interface language: `--lang zh|en` wins anywhere; without it the locale
+decides (LC_ALL > LC_MESSAGES > LANG containing `zh` = Chinese). JSON
+field names stay English either way. Prefer `--json`. Exit codes: `0` clean (or fix written, nothing
 unfixable), `1` risks found (or fix written but unfixable items
 remain), `2` usage/I/O error or fix refused empty/ragged input
 (nothing written; JSON reports `"written":false` + `blocked`).

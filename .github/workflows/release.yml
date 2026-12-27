@@ -71,6 +71,9 @@ jobs:
           set -euo pipefail
           bin="target/$TARGET/release/$BIN"
           test "$("$bin" --version)" = "mojivet ${TAG#v}"
+          "$bin" --lang zh --help | grep -q '用法'
+          "$bin" --lang en --help | grep -q 'USAGE:'
+          "$bin" check examples/clean.csv --lang zh | grep -q '通过'
           "$bin" check examples/clean.csv
           set +e
           "$bin" check examples/gbk.csv --json > report.json
@@ -148,7 +151,33 @@ jobs:
           )
 
           cat > release-notes.md <<EOF
-          中文 CSV 乱码修复 + 长数字防损坏 + 公式注入审计：编码检测（UTF-8/BOM/GB18030/Big5 启发式）、长数字与前导零保护、公式注入与日期形状审计，JSON + 退出码 + MCP stdio。报告只给行列号与类型，长数字打码。
+          ## 中文
+
+          中文 CSV 先过一遍再交给 Excel：乱码修复 + 长数字防损坏 + 公式注入审计。编码检测（UTF-8/BOM/GB18030/Big5 启发式）、长数字与前导零保护、公式注入与日期形状审计，JSON + 退出码 + MCP stdio。报告只给行列号与类型，长数字打码，绝不回显完整值。界面中英双语：\`--lang zh|en\` 显式优先，未指定时跟随 locale（\`LC_ALL\` > \`LC_MESSAGES\` > \`LANG\`，含 \`zh\` 为中文）；JSON 字段名保持英文。演示页中文默认、可切换 English。空文件/列数不一致时 \`fix\` 拒写，不产出误导文件。
+
+          ## 下载
+
+          | 平台 | 资产 |
+          | --- | --- |
+          | Linux x86_64 | \`mojivet-$TAG-linux-x86_64.tar.gz\` |
+          | Linux arm64 | \`mojivet-$TAG-linux-arm64.tar.gz\` |
+          | macOS arm64 (Apple Silicon) | \`mojivet-$TAG-macos-arm64.tar.gz\` |
+          | macOS x86_64 (Intel) | \`mojivet-$TAG-macos-x86_64.tar.gz\` |
+          | Windows x86_64 | \`mojivet-$TAG-windows-x86_64.zip\`（内含 \`mojivet.exe\`） |
+          | 离线演示页 | \`mojivet-demo.html\` |
+          | 校验和 | \`SHA256SUMS.txt\`（覆盖以上全部资产） |
+
+          每个压缩包内含 \`mojivet\` 二进制（Windows 为 \`mojivet.exe\`）、MIT \`LICENSE\` 与中英双语 README。每个平台构建都在原生 runner 上跑完测试与冒烟（中文 help、干净示例退出码 0、GBK 示例退出码 1、报告不含完整身份证号）才打包。
+
+          下载后校验：\`sha256sum -c SHA256SUMS.txt\`（macOS：\`shasum -a 256 -c SHA256SUMS.txt\`）。
+
+          二进制未做代码签名：macOS 可能隔离下载文件（Gatekeeper 拦截时用 \`xattr -d com.apple.quarantine ./mojivet\` 清除），Windows SmartScreen 首次运行可能警告。
+
+          已损坏的值（科学计数、已烘进文本的乱码）修不回来；mojivet 只会如实报告，不会编造数字。
+
+          ## English
+
+          Vet Chinese CSV before Excel gets to it: mojibake fix + long-number protection + formula-injection audit. Encoding detection (UTF-8/BOM/GB18030/Big5 heuristic), long-number and leading-zero protection, formula-injection and date-shape audit, JSON + exit codes + MCP stdio. Reports carry row, column and type only; long numbers are masked and never echoed in full. Bilingual zh/en interface: \`--lang zh|en\` wins, otherwise the locale decides (\`LC_ALL\` > \`LC_MESSAGES\` > \`LANG\`, containing \`zh\` means Chinese); JSON field names stay English. The demo page defaults to Chinese with an English toggle. \`fix\` refuses empty or ragged input instead of writing a misleading file.
 
           ## Downloads
 
@@ -162,7 +191,7 @@ jobs:
           | Offline demo page | \`mojivet-demo.html\` |
           | Checksums | \`SHA256SUMS.txt\` (covers all assets above) |
 
-          Each archive contains the \`mojivet\` binary (\`mojivet.exe\` on Windows), the MIT \`LICENSE\` and both READMEs. Every platform build ran the tests plus a smoke check (clean example exits 0, GBK example exits 1, no full ID number in the report) on a native runner before packaging.
+          Each archive contains the \`mojivet\` binary (\`mojivet.exe\` on Windows), the MIT \`LICENSE\` and both READMEs. Every platform build ran the tests plus a smoke check (Chinese help, clean example exits 0, GBK example exits 1, no full ID number in the report) on a native runner before packaging.
 
           Verify downloads with \`sha256sum -c SHA256SUMS.txt\` (macOS: \`shasum -a 256 -c SHA256SUMS.txt\`).
 
@@ -176,11 +205,11 @@ jobs:
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
               dist/*.tar.gz dist/*.zip dist/mojivet-demo.html dist/SHA256SUMS.txt
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "mojivet $TAG — 中文 CSV 乱码/长数字/公式注入检查与修复" \
+              --title "mojivet $TAG — 中文 CSV 乱码/长数字/公式注入检查与修复 | Chinese CSV mojibake, long-number & formula-injection check and fix" \
               --notes-file release-notes.md
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-              --title "mojivet $TAG — 中文 CSV 乱码/长数字/公式注入检查与修复" \
+              --title "mojivet $TAG — 中文 CSV 乱码/长数字/公式注入检查与修复 | Chinese CSV mojibake, long-number & formula-injection check and fix" \
               --notes-file release-notes.md \
               dist/*.tar.gz dist/*.zip dist/mojivet-demo.html dist/SHA256SUMS.txt
           fi
