@@ -71,9 +71,12 @@ jobs:
           set -euo pipefail
           bin="target/$TARGET/release/$BIN"
           test "$("$bin" --version)" = "mojivet ${TAG#v}"
-          "$bin" --lang zh --help | grep -q '用法'
-          "$bin" --lang en --help | grep -q 'USAGE:'
-          "$bin" check examples/clean.csv --lang zh | grep -q '通过'
+          "$bin" --lang zh --help > help-zh.txt
+          grep -q '用法' help-zh.txt
+          "$bin" --lang en --help > help-en.txt
+          grep -q 'USAGE:' help-en.txt
+          "$bin" check examples/clean.csv --lang zh > check-zh.txt
+          grep -q '通过' check-zh.txt
           "$bin" check examples/clean.csv
           set +e
           "$bin" check examples/gbk.csv --json > report.json

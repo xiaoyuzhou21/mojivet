@@ -38,10 +38,14 @@ jobs:
           bin=target/release/mojivet
           [ "$RUNNER_OS" = "Windows" ] && bin=target/release/mojivet.exe
           "$bin" --version
-          "$bin" --lang zh --help | grep -q '用法'
-          "$bin" --lang en --help | grep -q 'USAGE:'
-          LANG=zh_CN.UTF-8 "$bin" --help | grep -q '用法'
-          "$bin" check examples/clean.csv --lang zh | grep -q '通过' 
+          "$bin" --lang zh --help > help-zh.txt
+          grep -q '用法' help-zh.txt
+          "$bin" --lang en --help > help-en.txt
+          grep -q 'USAGE:' help-en.txt
+          LANG=zh_CN.UTF-8 "$bin" --help > help-locale.txt
+          grep -q '用法' help-locale.txt
+          "$bin" check examples/clean.csv --lang zh > check-zh.txt
+          grep -q '通过' check-zh.txt
           "$bin" check examples/clean.csv
           set +e
           "$bin" check examples/gbk.csv --json > report.json
