@@ -2,6 +2,11 @@
 
 # mojivet
 
+> 🧭 **统一入口**：这个小工具现在收在 [vetkit](https://github.com/xiaoyuzhou21/vetkit) 一个入口里
+> （一个二进制 + 一个 MCP 服务器 + 一个路由 Skill，全部工具清单与安装方法都在里面）。
+> 本仓保留、照常可用，维护降频为周巡检，修 bug 和真实反馈照样欢迎。
+> 主线在 [pipefit](https://github.com/xiaoyuzhou21/pipefit)，主推 [unpackvet](https://github.com/xiaoyuzhou21/unpackvet)。
+
 **中文 CSV 先过一遍，再交给 Excel——别让乱码、长数字和公式注入先下手。**
 
 [![CI](https://img.shields.io/github/actions/workflow/status/xiaoyuzhou21/mojivet/ci.yml?branch=main&label=CI)](https://github.com/xiaoyuzhou21/mojivet/actions)
