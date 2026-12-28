@@ -140,7 +140,7 @@ mojivet mcp   # stdio JSON-RPC，提供工具 check_csv
 ## 示例与演示
 
 - [`examples/`](examples/)：干净、GBK、长数字、公式注入、日期形状、已损坏各一份，GBK 样例附生成脚本。
-- [`demo/index.html`](demo/index.html)：单文件演示页（中文默认、可切换 English），浏览器本地运行（简化版检查，结论以 CLI 为准），无网络请求。
+- [`demo/index.html`](demo/index.html)：单文件拖放演示页（中文默认、可切换 English）：把 CSV 拖进去即在浏览器本地检查，不上传、无网络请求（简化版检查，结论以 CLI 为准）。
 
 ## 同系列项目
 

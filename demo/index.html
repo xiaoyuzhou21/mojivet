@@ -26,6 +26,28 @@
   .ok { color: #137333; font-weight: 600; }
   code { background: #eef1f7; padding: 1px 5px; border-radius: 4px; }
   .note { color: #5a6478; font-size: 13px; line-height: 1.7; }
+  #drop { border: 2px dashed #ccd3e0; border-radius: 12px; padding: 22px 16px;
+          text-align: center; cursor: pointer; color: #5a6478; margin-bottom: 12px; }
+  #drop.over { border-color: #2456c8; color: #1c2333; }
+  #drop b { color: #1c2333; font-size: 16px; }
+  .verdict { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .badge { font-size: 18px; font-weight: 800; border-radius: 999px; padding: 6px 18px; white-space: nowrap; }
+  .badge.bad { background: #fdecea; color: #b3261e; }
+  .badge.warn { background: #fff4e0; color: #9a6200; }
+  .badge.ok { background: #e6f4ea; color: #137333; }
+  .scorewrap { display: flex; align-items: center; gap: 14px; margin-top: 12px; flex-wrap: wrap; }
+  .score { font-size: 36px; font-weight: 800; line-height: 1; }
+  .score small { font-size: 14px; color: #5a6478; font-weight: 400; }
+  .bar { flex: 1 1 160px; height: 10px; background: #eef1f7; border-radius: 5px; overflow: hidden; }
+  .bar i { display: block; height: 100%; transition: width .3s; }
+  .tablewrap { overflow-x: auto; }
+  button { min-height: 44px; }
+  @media (max-width: 560px) {
+    main { padding: 16px 12px 48px; } h1 { font-size: 22px; }
+    .row button { flex: 1 1 auto; } #langToggle { flex: 0 0 auto; }
+    table { font-size: 12.5px; } th, td { padding: 6px; }
+    .badge { font-size: 16px; } .score { font-size: 30px; }
+  }
 </style>
 </head>
 <body>
@@ -40,9 +62,13 @@
   <code>mojivet check 文件.csv --json</code></p>
 
   <div class="card">
+    <div id="drop" role="button" tabindex="0">
+      <b id="dropB">把 CSV 文件拖到这里</b><br>
+      <span id="dropS">或点这里从「文件」App 里选 .csv / .tsv / .txt（手机也行），拖进来立刻检查</span>
+    </div>
+    <input type="file" id="file" accept=".csv,.tsv,.txt" hidden>
     <div class="row" style="margin:0 0 12px">
-      <input type="file" id="file" accept=".csv,.tsv,.txt">
-      <button class="secondary" id="sample">填入示例数据</button>
+      <button class="secondary" id="sample">一键示例数据</button>
     </div>
     <textarea id="input" placeholder="或把 CSV 内容粘贴到这里……"></textarea>
     <div class="row">
@@ -54,10 +80,12 @@
 
   <div class="card" id="resultCard" hidden>
     <div id="summary"></div>
+    <div class="tablewrap">
     <table id="findings" hidden>
       <thead><tr><th id="thSev">级别</th><th id="thKind">类型</th><th id="thPlace">位置</th><th id="thMasked">打码预览</th><th id="thMsg">说明</th></tr></thead>
       <tbody></tbody>
     </table>
+    </div>
   </div>
 
   <p class="note" id="note">说明：报告只显示打码预览，不回显完整长数字。已变成科学计数（如 <code>6.22E+18</code>）
@@ -80,7 +108,12 @@ const STR = {
       "前导零丢失、公式注入、日期形状误转。<strong>全部在浏览器本地运行，不上传、不联网。</strong>" +
       "这是简化版演示，完整检测（含 GBK/Big5 启发式区分、MCP、退出码）以 CLI 为准：" +
       "<code>mojivet check 文件.csv --json</code>",
-    sample: "填入示例数据",
+    sample: "一键示例数据",
+    dropB: "把 CSV 文件拖到这里",
+    dropS: "或点这里从「文件」App 里选 .csv / .tsv / .txt（手机也行），拖进来立刻检查",
+    verdict: { bad: "⛔ 高风险：先修复再用", warn: "⚠️ 有风险：谨慎", ok: "✅ 通过：未发现风险" },
+    grade: { bad: "高风险", warn: "中风险", low: "低风险", ok: "无风险" },
+    scoreK: "演示评分（非 CLI 输出）；完整检测用 CLI",
     placeholder: "或把 CSV 内容粘贴到这里……",
     check: "检查",
     fix: "修复并下载（UTF-8 BOM）",
@@ -120,7 +153,12 @@ const STR = {
       "conversion. <strong>Everything runs locally in your browser — no upload, no network.</strong> " +
       "This is a simplified demo; the CLI is authoritative for the full checks (GBK/Big5 " +
       "heuristic, MCP, exit codes): <code>mojivet check file.csv --json</code>",
-    sample: "Load sample data",
+    sample: "One-click sample data",
+    dropB: "Drop a CSV file here",
+    dropS: "or tap to pick a .csv / .tsv / .txt from the Files app (works on phones); dropped files are checked immediately",
+    verdict: { bad: "⛔ HIGH RISK: fix before use", warn: "⚠️ RISKS FOUND: be careful", ok: "✅ PASS: no risks found" },
+    grade: { bad: "high risk", warn: "medium risk", low: "low risk", ok: "no risk" },
+    scoreK: "Demo score (not CLI output); full checks via the CLI",
     placeholder: "…or paste CSV content here",
     check: "Check",
     fix: "Fix & download (UTF-8 BOM)",
@@ -165,6 +203,8 @@ function applyLang() {
   $("title").textContent = t.title;
   $("sub").innerHTML = t.sub;
   $("sample").textContent = t.sample;
+  $("dropB").textContent = t.dropB;
+  $("dropS").textContent = t.dropS;
   $("input").placeholder = t.placeholder;
   $("check").textContent = t.check;
   $("fix").textContent = t.fix;
@@ -182,17 +222,27 @@ $("sample").onclick = () => {
     "小明,13800138000,110101199003071234,00123,=SUM(A1:A9),SEPT2\n" +
     "小红,8613912345678,110101199505124567,00456,@SUM(A1:A9),1/2\n" +
     "小刚,13700001111,6.220202E+18,00789,-42,2-Mar\n";
+  $("check").click();
 };
 
-$("file").onchange = async e => {
-  const f = e.target.files[0];
+async function loadFile(f) {
   if (!f) return;
   const buf = new Uint8Array(await f.arrayBuffer());
   const decoded = decodeBytes(buf);
   $("input").value = decoded.text;
   lastEncKey = decoded.key;
   $("meta").textContent = T().metaPrefix + T().enc[lastEncKey] + T().metaSuffix;
-};
+  $("check").click();
+}
+$("file").onchange = e => { loadFile(e.target.files[0]); e.target.value = ""; };
+const dropEl = $("drop");
+dropEl.onclick = () => $("file").click();
+dropEl.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } };
+["dragenter", "dragover"].forEach(ev => dropEl.addEventListener(ev, e => {
+  e.preventDefault(); dropEl.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => dropEl.addEventListener(ev, e => {
+  e.preventDefault(); dropEl.classList.remove("over"); }));
+dropEl.addEventListener("drop", e => loadFile(e.dataTransfer.files && e.dataTransfer.files[0]));
 
 // 简化编码判断：BOM -> UTF-8；合法 UTF-8 -> UTF-8；否则试 GBK 解码。
 function decodeBytes(buf) {
@@ -306,9 +356,20 @@ $("check").onclick = () => {
 function renderResult() {
   const t = T(), r = lastResult;
   $("resultCard").hidden = false;
-  $("summary").innerHTML = r.findings.length
-    ? t.summaryRisk(r.rows, r.cols, r.findings.length, r.delimiter)
-    : t.summaryClean(r.rows, r.cols);
+  const counts = { high: 0, warn: 0, info: 0 };
+  for (const f of r.findings) counts[f.sev] = (counts[f.sev] || 0) + 1;
+  const score = Math.max(0, 100 - counts.high * 20 - counts.warn * 6 - counts.info * 2);
+  const vkey = counts.high ? "bad" : r.findings.length ? "warn" : "ok";
+  const gkey = !r.findings.length ? "ok" : score < 50 ? "bad" : score < 80 ? "warn" : "low";
+  const barColor = vkey === "bad" ? "#b3261e" : vkey === "warn" ? "#e8a100" : "#137333";
+  $("summary").innerHTML =
+    "<div class='verdict'><span class='badge " + vkey + "'>" + t.verdict[vkey] + "</span></div>" +
+    "<div class='scorewrap'><div class='score'>" + score + "<small>/100 · " + t.grade[gkey] + "</small></div>" +
+    "<div class='bar'><i style='width:" + score + "%;background:" + barColor + "'></i></div></div>" +
+    "<p class='note' style='margin:4px 0 0'>" + t.scoreK + "</p>" +
+    (r.findings.length
+      ? t.summaryRisk(r.rows, r.cols, r.findings.length, r.delimiter)
+      : t.summaryClean(r.rows, r.cols));
   if (r.blocked) $("summary").innerHTML += t.summaryBlocked;
   const table = $("findings"), tbody = table.querySelector("tbody");
   tbody.innerHTML = "";

@@ -114,7 +114,7 @@ Exactly one: [`encoding_rs`](https://crates.io/crates/encoding_rs) for the WHATW
 ## Examples and demo
 
 - [`examples/`](examples/) — clean, GBK (with generator script), long-number, formula-injection, date-risk and already-damaged samples.
-- [`demo/index.html`](demo/index.html) — single-file demo page (Chinese by default, English toggle), runs locally in the browser (simplified checks; the CLI is authoritative), no network requests.
+- [`demo/index.html`](demo/index.html) — single-file drag-and-drop demo page (Chinese by default, English toggle): drop a CSV and it is checked locally in the browser — no upload, no network requests (simplified checks; the CLI is authoritative).
 
 ## Related projects
 
