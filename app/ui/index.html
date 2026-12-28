@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mojivet · 中文 CSV 体检</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="wrap">
+  <header class="head">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6l7-3z"/>
+        <circle cx="12" cy="11" r="3.1"/><path d="M14.3 13.3L17 16"/>
+      </svg>
+    </div>
+    <div><h1>mojivet</h1><p class="tagline">中文 CSV 先过一遍，再交给 Excel。</p></div>
+  </header>
+  <section id="dropZone" class="drop" aria-label="把文件拖到这里体检">
+    <p class="drop-big">把 CSV 文件拖到这个窗口里</p>
+    <p class="drop-sub">GBK 乱码、长数字被 Excel 吞精度、公式注入单元格——先查出来，还能一键生成修复版。</p>
+    <button id="pickBtn" type="button" class="pick">或者点这里选文件</button>
+    <p class="drop-note">检查只读，<strong>不会改你的原文件</strong>；修复版另存为新文件。在本机运行，不上传；长数字只打码显示。</p>
+  </section>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <section id="reports" aria-label="体检报告"></section>
+  <section id="emptyState" class="empty">
+    <h2>还没体检过</h2>
+    <p>举个例子：身份证号拖进 Excel 变科学计数、GBK 文件打开全是乱码、以 = 开头的单元格被当公式执行。拖进来先体检，再决定要不要修复。</p>
+    <ul class="legend">
+      <li><span class="dot red" aria-hidden="true"></span><strong>高危</strong>——先处理再继续。</li>
+      <li><span class="dot amber" aria-hidden="true"></span><strong>警告</strong>——不一定有事，值得确认。</li>
+      <li><span class="dot green" aria-hidden="true"></span><strong>没查到</strong>——这一类干净（不等于绝对安全）。</li>
+    </ul>
+  </section>
+  <footer class="foot">
+    <p>mojivet 是体检工具，报告结论来自打包在 App 里的同名 CLI，与命令行版完全一致。</p>
+    <p class="foot-small">当前构建未做代码签名（没有买证书），第一次打开可能被系统拦一下：macOS 右键点 App → 打开；Windows 点「更多信息 → 仍要运行」。详见 app/README.md。</p>
+    <button id="clearBtn" type="button" class="clear" hidden>清空上面的报告</button>
+  </footer>
+</main>
+<script src="main.js"></script>
+</body>
+</html>
