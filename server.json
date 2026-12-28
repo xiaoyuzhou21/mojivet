@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.xiaoyuzhou21/mojivet",
+  "title": "mojivet",
+  "description": "Vet Chinese CSV before Excel: mojibake fix, long-number and formula-injection audit.",
+  "version": "0.1.2",
+  "repository": {
+    "url": "https://github.com/xiaoyuzhou21/mojivet",
+    "source": "github",
+    "id": "1514061285"
+  },
+  "packages": [
+    {
+      "registryType": "cargo",
+      "identifier": "mojivet",
+      "version": "0.1.2",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

@@ -130,3 +130,8 @@ More small Rust tools by the same author, all MIT with Chinese/English READMEs:
 ## License
 
 MIT, Copyright Alejandro. See [LICENSE](LICENSE) and [SECURITY.md](SECURITY.md).
+
+## MCP Registry
+
+- MCP Registry name: `mcp-name: io.github.xiaoyuzhou21/mojivet`
+- 作为 MCP 服务器运行 / Run as an MCP server (stdio): `mojivet mcp`
