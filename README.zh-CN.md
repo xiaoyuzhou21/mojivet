@@ -59,6 +59,8 @@ irm https://raw.githubusercontent.com/xiaoyuzhou21/mojivet/main/install.ps1 | ie
 
 > 请帮我安装 mojivet：从 https://github.com/xiaoyuzhou21/mojivet 的最新 Release 下载适合我系统的版本，校验 SHA256，装到 PATH 并运行 `mojivet --version` 验证，装好告诉我怎么用（一句话：救乱码 CSV、保护长数字：`mojivet --help`）。
 
+有 Rust 工具链也可以从 [crates.io](https://crates.io/crates/mojivet) 装：`cargo install mojivet`
+
 ## 命令
 
 ```sh

@@ -48,6 +48,8 @@ irm https://raw.githubusercontent.com/xiaoyuzhou21/mojivet/main/install.ps1 | ie
 
 > Please install mojivet for me: download the build for my OS from the latest Release at https://github.com/xiaoyuzhou21/mojivet, verify its SHA256, put it on my PATH, run `mojivet --version` to verify, then tell me how to use it (in one line: rescue mojibake CSVs and protect long numbers: `mojivet --help`).
 
+With a Rust toolchain, install from [crates.io](https://crates.io/crates/mojivet): `cargo install mojivet`
+
 ## Commands
 
 ```sh
