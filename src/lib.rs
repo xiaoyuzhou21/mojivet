@@ -463,7 +463,12 @@ fn formula_injection(cell: &str) -> bool {
 
 fn long_number_kind(cell: &str) -> Option<&'static str> {
     let t = cell.trim();
-    if t.len() >= 12 && t.chars().all(|c| c.is_ascii_digit()) {
+    // A leading `-` does not save a long number: Excel coerces
+    // `-1234567890123456` to a float and drops precision exactly like
+    // the positive form. (It is still data, not formula injection --
+    // `formula_injection` already exempts plain signed numbers.)
+    let unsigned = t.strip_prefix('-').unwrap_or(t);
+    if unsigned.len() >= 12 && unsigned.chars().all(|c| c.is_ascii_digit()) {
         return Some("long-number");
     }
     // Country-code phone numbers: the `+` is dropped by Excel and the
@@ -478,7 +483,7 @@ fn long_number_kind(cell: &str) -> Option<&'static str> {
     // Long decimals, including the `138001380001234.0` shape a float
     // round-trip leaves behind: a 12+ digit integer part already sits
     // at Excel's 15-significant-digit cliff, fraction or not.
-    if let Some((int_part, frac_part)) = t.split_once('.') {
+    if let Some((int_part, frac_part)) = unsigned.split_once('.') {
         if int_part.len() >= 12
             && int_part.chars().all(|c| c.is_ascii_digit())
             && !frac_part.is_empty()

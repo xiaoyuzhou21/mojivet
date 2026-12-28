@@ -307,7 +307,7 @@ function checkCell(cell) {
   const sci = t.match(/^\d+(\.\d+)?[eE]([+-]?\d+)$/);
   if (sci && parseInt(sci[2], 10) >= 11)
     return ["scientific-notation-damaged", "high", "sci"];
-  if (/^\d{12,}$/.test(t) || phoneDigits >= 12 || /^\d{12,}\.\d+$/.test(t))
+  if (/^-?\d{12,}$/.test(t) || phoneDigits >= 12 || /^-?\d{12,}\.\d+$/.test(t))
     return ["long-number", "warn", "long"];
   if (/^0\d+$/.test(t) || /^0\d+\.\d+$/.test(t))
     return ["leading-zero", "warn", "zero"];

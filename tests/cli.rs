@@ -180,6 +180,35 @@ fn country_code_phone_and_long_decimal_flagged_not_formula() {
 }
 
 #[test]
+fn negative_long_number_flagged_not_formula() {
+    // Excel coerces `-1234567890123456` to a float and drops precision
+    // exactly like the positive form; it used to slip through clean
+    // because the digit check rejected the leading `-`.
+    for cell in ["-1234567890123456", "-1234567890123.45"] {
+        let ks = kinds(format!("a\n{cell}\n").as_bytes());
+        assert!(ks.contains(&"long-number".to_string()), "{cell}: {ks:?}");
+        assert!(
+            !ks.contains(&"formula-injection".to_string()),
+            "{cell}: {ks:?}"
+        );
+    }
+    // fix protects them as text (sign kept inside the literal) and
+    // the result re-checks clean; the full value is never echoed.
+    let outcome = fix(b"a,b\n-1234567890123456,-1234567890123.45\n");
+    assert_eq!(outcome.changes.len(), 2, "{:?}", outcome.changes);
+    let again = analyze(&outcome.output);
+    assert!(!again.has_risk(), "{:?}", again.findings);
+    assert_eq!(again.records[1][0], "=\"-1234567890123456\"");
+    for f in &outcome.report.findings {
+        let masked = f.masked.as_deref().unwrap_or("");
+        assert!(!masked.contains("1234567890123456"), "{masked}");
+    }
+    // Short signed numbers stay clean data.
+    assert!(!analyze(b"a\n-42\n").has_risk());
+    assert!(!analyze(b"a\n-1234.56\n").has_risk());
+}
+
+#[test]
 fn ordinary_scientific_notation_is_not_damage() {
     // Small / negative exponents are notation the user wrote on
     // purpose, not a long number Excel already destroyed.

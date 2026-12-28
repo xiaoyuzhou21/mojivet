@@ -5,6 +5,22 @@ All notable changes to mojivet are documented here.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-28
+
+### Fixed
+
+- 负长数字漏报：`-1234567890123456`、`-1234567890123.45` 此前因
+  前导 `-` 被数字判定拒绝而干净通过，Excel 照样会把它们转成浮点
+  截精度；现在按 `long-number` 检出（仍是数据，不误报公式注入），
+  `fix` 做文本保护。演示页检查逻辑同步。
+
+### Added
+
+- 桌面 App（Tauri）：拖 CSV 进窗口体检、一键另存修复版，中文 GUI
+  默认；macOS `.dmg` / Windows `setup.exe` / Linux `.deb` +
+  AppImage，未签名并写明首次打开步骤，单独发 `app-v0.1.3`
+  Release（不抢 CLI latest）。Intel Mac 暂未覆盖。
+
 ## [0.1.2] - 2026-12-28
 
 ### Added

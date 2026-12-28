@@ -3,7 +3,7 @@
   "name": "io.github.xiaoyuzhou21/mojivet",
   "title": "mojivet",
   "description": "Vet Chinese CSV before Excel: mojibake fix, long-number and formula-injection audit.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "repository": {
     "url": "https://github.com/xiaoyuzhou21/mojivet",
     "source": "github",
@@ -13,7 +13,7 @@
     {
       "registryType": "cargo",
       "identifier": "mojivet",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "transport": {
         "type": "stdio"
       },

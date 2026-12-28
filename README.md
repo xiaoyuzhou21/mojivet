@@ -32,7 +32,7 @@ $ mojivet check gbk-fixed.csv   # exit code 0
 
 Drag a CSV in to check GBK mojibake, long-number damage and formula injection; one click saves a fixed copy next to the original. Original untouched, no upload.
 
-**[⬇️ Download the desktop app (app-v0.1.2)](https://github.com/xiaoyuzhou21/mojivet/releases/tag/app-v0.1.2)**: macOS `.dmg` / Windows `setup.exe` / Linux `.deb` (plus a portable AppImage) — double-click to install, no tar.gz unpacking. Unsigned build (no certificate bought): macOS right-click → Open on first launch; Windows SmartScreen → More info → Run anyway. Intel Mac not covered yet. See [app/README.md](app/README.md) (Chinese).
+**[⬇️ Download the desktop app (app-v0.1.3)](https://github.com/xiaoyuzhou21/mojivet/releases/tag/app-v0.1.3)**: macOS `.dmg` / Windows `setup.exe` / Linux `.deb` (plus a portable AppImage) — double-click to install, no tar.gz unpacking. Unsigned build (no certificate bought): macOS right-click → Open on first launch; Windows SmartScreen → More info → Run anyway. Intel Mac not covered yet. See [app/README.md](app/README.md) (Chinese).
 
 ## Install (one line / let your AI do it / manual)
 
@@ -86,7 +86,7 @@ page defaults to Chinese with an English toggle.
 
 ## Checks
 
-Encoding detection (UTF-8 / UTF-8 BOM / ASCII / UTF-16LE/BE by BOM, GB18030 (GBK family) vs Big5 heuristically with an `encoding_confidence` of high/medium/low), delimiter detection (comma/tab/semicolon/pipe), mojibake signs already in the text, `long-number` (≥12 digits, incl. grouped forms, `+86…` country-code phone numbers and long decimals like `138001380001234.0`), `leading-zero`, `scientific-notation-damaged` (only large positive exponents like `1.38E+16`; ordinary `1e5` / `1.2E-5` is not flagged), `formula-injection` (`=` `+` `-` `@` after optional leading spaces/tabs; plain signed numbers like `-42` are fine; only a cell that is exactly one `="..."` string literal counts as protected — concatenation like `="x"&SUM(1+2)&"y"` is flagged), `date-shape-*` (`1/2`, `2-Mar`, `SEPT2`, `3月5日`; ISO-like `2024/1/2` is info only), `ragged-row`, `unterminated-quote`, `empty-file`. Quoted fields with embedded commas/newlines are parsed properly.
+Encoding detection (UTF-8 / UTF-8 BOM / ASCII / UTF-16LE/BE by BOM, GB18030 (GBK family) vs Big5 heuristically with an `encoding_confidence` of high/medium/low), delimiter detection (comma/tab/semicolon/pipe), mojibake signs already in the text, `long-number` (≥12 digits, incl. grouped forms, `+86…` country-code phone numbers, long decimals like `138001380001234.0`, and negative long numbers like `-1234567890123456`), `leading-zero`, `scientific-notation-damaged` (only large positive exponents like `1.38E+16`; ordinary `1e5` / `1.2E-5` is not flagged), `formula-injection` (`=` `+` `-` `@` after optional leading spaces/tabs; plain signed numbers like `-42` are fine; only a cell that is exactly one `="..."` string literal counts as protected — concatenation like `="x"&SUM(1+2)&"y"` is flagged), `date-shape-*` (`1/2`, `2-Mar`, `SEPT2`, `3月5日`; ISO-like `2024/1/2` is info only), `ragged-row`, `unterminated-quote`, `empty-file`. Quoted fields with embedded commas/newlines are parsed properly.
 
 ## Exit codes
 

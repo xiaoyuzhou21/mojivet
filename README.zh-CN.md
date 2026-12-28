@@ -43,7 +43,7 @@ $ mojivet check gbk-fixed.csv   # 退出码 0
 
 把 CSV 拖进窗口，体检 GBK 乱码、长数字防损坏、公式注入；一键生成修复版另存为新文件，原文件不动、不上传。
 
-**[⬇️ 下载桌面 App（app-v0.1.2）](https://github.com/xiaoyuzhou21/mojivet/releases/tag/app-v0.1.2)**：macOS `.dmg` / Windows `setup.exe` / Linux `.deb`（另有免安装 AppImage），双击安装即可，不用解压 tar.gz。未签名（没买证书）：macOS 首次右键点 App → 打开；Windows 点「更多信息 → 仍要运行」。Intel Mac 暂未覆盖。说明见 [app/README.md](app/README.md)。
+**[⬇️ 下载桌面 App（app-v0.1.3）](https://github.com/xiaoyuzhou21/mojivet/releases/tag/app-v0.1.3)**：macOS `.dmg` / Windows `setup.exe` / Linux `.deb`（另有免安装 AppImage），双击安装即可，不用解压 tar.gz。未签名（没买证书）：macOS 首次右键点 App → 打开；Windows 点「更多信息 → 仍要运行」。Intel Mac 暂未覆盖。说明见 [app/README.md](app/README.md)。
 
 ## 安装（一键 / 让 AI 装 / 手动）
 
@@ -100,7 +100,7 @@ mojivet --help | --version [--lang zh|en]
 | `non-utf8-encoding` | 检测为 GB18030（GBK 家族）/ Big5 / UTF-16；GBK 与 Big5 的区分是启发式，报告带 `encoding_confidence`（high/medium/low） |
 | `utf8-without-bom` | UTF-8 无 BOM，Windows Excel 可能猜错编码 |
 | `mojibake-suspected` | 文本里已有乱码迹象（`�`、`锟斤拷`、UTF-8 被按 Latin-1 解的痕迹、私用区字符、控制字符） |
-| `long-number` / `long-number-grouped` | ≥12 位纯数字、空格/连字符分组的长数字（如银行卡号分组写法）、`+86…` 带国家码手机号、长小数（如 `138001380001234.0`） |
+| `long-number` / `long-number-grouped` | ≥12 位纯数字、空格/连字符分组的长数字（如银行卡号分组写法）、`+86…` 带国家码手机号、长小数（如 `138001380001234.0`）、负长数字（如 `-1234567890123456`，Excel 同样截精度） |
 | `leading-zero` | `00123` 这类前导零，Excel 打开会丢零（`0.5` 不报） |
 | `scientific-notation-damaged` | `1.38E+16` 这类大指数科学计数，尾数精度大概率已丢，**不可恢复**（`1e5`、`1.2E-5` 等普通科学计数不报） |
 | `formula-injection` | 去掉前导空格/Tab 后以 `=`、`+`、`-`、`@` 开头且不是普通带符号数字（`-42` 不报）；只有恰好是一个 `="..."` 字符串字面量的单元格才算已保护，`="x"&SUM(1+2)&"y"` 这类拼接照样报 |

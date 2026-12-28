@@ -1,6 +1,6 @@
 [package]
 name = "mojivet"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 rust-version = "1.74"
 description = "中文 CSV 先过一遍再交给 Excel：GBK 乱码修复、长数字防损坏、公式注入审计，Rust CLI+MCP，JSON+退出码，界面中英双语 | Vet Chinese CSV before Excel: mojibake fix, long-number protection, formula-injection audit. Rust CLI + MCP, bilingual zh/en interface."
